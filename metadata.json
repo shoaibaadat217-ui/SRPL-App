@@ -1,0 +1,6 @@
+{
+  "name": "SRPL Season 4",
+  "description": "Star Boys Premier League Season 4 tournament hub, teams, stories, fixtures, points table, registration, and live player auction.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

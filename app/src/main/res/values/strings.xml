@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">SRPL Season 4</string>
+    <string name="league_title">Star Boys Premier League</string>
+    <string name="season_label">SEASON 4</string>
+    <string name="tagline">New Captains, New Rules, New Generation</string>
+    <string name="event_schedule">24 December 2026  •  10:00 PM – 4:00 AM</string>
+    <string name="register_cta">Register Karo</string>
+    <string name="fixtures_cta">Fixtures Dekho</string>
+    <string name="auction_cta">Live Auction</string>
+    <string name="upi_payee">Mazhar Patel</string>
+    <string name="upi_id">mazharp1999-1@okicici</string>
+    <string name="turf_location">PR Turf &amp; Sports, Sakinaka</string>
+    <string name="insta_handle">@srpl_season_4</string>
+    <string name="cd_league_logo">Star Boys Premier League logo</string>
+    <string name="cd_team_logo">Team crest logo</string>
+    <string name="cd_player_photo">Player portrait</string>
+    <string name="cd_upi_qr">UPI payment QR code</string>
+    <string name="cd_map_qr">Turf location QR code</string>
+    <string name="cd_insta_qr">Instagram QR code</string>
+</resources>
