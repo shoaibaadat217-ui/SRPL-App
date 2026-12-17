@@ -61,6 +61,7 @@ import com.example.data.model.shortTeamName
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TeamLogoImage
 import com.example.ui.theme.LocalSrplColors
+import com.example.ui.viewmodel.CloudSyncState
 import com.example.ui.viewmodel.TournamentUiState
 import com.example.util.CricketScorerEngine
 import com.example.util.SrplFormatters
@@ -172,16 +173,35 @@ fun FixturesScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Kisi bhi match par tap karke CricHeroes-style Live Scoring aur Scorecard banao (4 over/innings, max 1 over/bowler).",
+                        text = "Kisi bhi match par tap karke CricHeroes-style Live Scoring aur Scorecard banao. Score har phone par on-the-spot live sync hota hai.",
                         style = MaterialTheme.typography.labelMedium,
                         color = ext.lavender
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val (syncLabel, syncColor) = when (val cs = uiState.cloudSyncState) {
+                        CloudSyncState.Live -> "● CLOUD LIVE SYNC ON" to ext.okMint
+                        CloudSyncState.Connecting -> "Connecting to Live Cloud..." to ext.gold
+                        is CloudSyncState.Error -> "Sync Notice: ${cs.message}" to ext.badRed
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = syncColor.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, syncColor.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            text = syncLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = syncColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                     if (uiState.lastSyncedMs > 0L) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Live Sheet synced · ${SrplFormatters.formatTime(uiState.lastSyncedMs)}",
+                            text = "Schedule Sheet synced · ${SrplFormatters.formatTime(uiState.lastSyncedMs)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ext.okMint
+                            color = ext.lavender
                         )
                     }
 

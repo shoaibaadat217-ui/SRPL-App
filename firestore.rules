@@ -1,0 +1,196 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isTournamentAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email_verified == true &&
+          request.auth.token.email.lower() == 'shoaibaadat217@gmail.com'
+        )
+      );
+    }
+
+    function isValidInningsMap(inn) {
+      return inn is map &&
+        inn.keys().hasAll([
+          'battingTeam',
+          'bowlingTeam',
+          'openingStriker',
+          'openingNonStriker',
+          'openingBowler',
+          'balls',
+          'manualStrikeSwaps'
+        ]) &&
+        inn.keys().hasOnly([
+          'battingTeam',
+          'bowlingTeam',
+          'openingStriker',
+          'openingNonStriker',
+          'openingBowler',
+          'balls',
+          'pendingBowlerOverride',
+          'manualStrikeSwaps'
+        ]) &&
+        inn.battingTeam is string && inn.battingTeam.size() >= 1 && inn.battingTeam.size() <= 60 &&
+        inn.bowlingTeam is string && inn.bowlingTeam.size() >= 1 && inn.bowlingTeam.size() <= 60 &&
+        inn.openingStriker is string && inn.openingStriker.size() >= 1 && inn.openingStriker.size() <= 80 &&
+        inn.openingNonStriker is string && inn.openingNonStriker.size() >= 1 && inn.openingNonStriker.size() <= 80 &&
+        inn.openingBowler is string && inn.openingBowler.size() >= 1 && inn.openingBowler.size() <= 80 &&
+        inn.manualStrikeSwaps is int && inn.manualStrikeSwaps >= 0 && inn.manualStrikeSwaps <= 1000 &&
+        (!('pendingBowlerOverride' in inn) || (inn.pendingBowlerOverride is string && inn.pendingBowlerOverride.size() <= 80)) &&
+        inn.balls is list && inn.balls.size() <= 150 &&
+        (inn.balls.size() == 0 || inn.balls[0] is map);
+    }
+
+    function isValidLiveMatch(data) {
+      return data.keys().hasAll([
+          'tournamentId',
+          'scorerId',
+          'scorerName',
+          'teamAOverride',
+          'teamBOverride',
+          'maxOvers',
+          'tossWinner',
+          'tossDecision',
+          'phase',
+          'resultSummary',
+          'winnerTeam',
+          'manOfTheMatch',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tournamentId',
+          'scorerId',
+          'scorerName',
+          'teamAOverride',
+          'teamBOverride',
+          'maxOvers',
+          'tossWinner',
+          'tossDecision',
+          'phase',
+          'innings1',
+          'innings2',
+          'resultSummary',
+          'winnerTeam',
+          'manOfTheMatch',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.tournamentId is string && data.tournamentId == 'srpl_s4' &&
+        data.scorerId is string && data.scorerId.size() >= 1 && data.scorerId.size() <= 128 &&
+        data.scorerName is string && data.scorerName.size() >= 1 && data.scorerName.size() <= 80 &&
+        data.teamAOverride is string && data.teamAOverride.size() <= 60 &&
+        data.teamBOverride is string && data.teamBOverride.size() <= 60 &&
+        data.maxOvers is int && data.maxOvers >= 1 && data.maxOvers <= 20 &&
+        data.tossWinner is string && data.tossWinner.size() <= 60 &&
+        data.tossDecision is string && data.tossDecision in ['BAT', 'BOWL'] &&
+        data.phase is string && data.phase in ['NOT_STARTED', 'INNINGS_1', 'INNINGS_BREAK', 'INNINGS_2', 'COMPLETED'] &&
+        (!('innings1' in data) || isValidInningsMap(data.innings1)) &&
+        (!('innings2' in data) || isValidInningsMap(data.innings2)) &&
+        data.resultSummary is string && data.resultSummary.size() <= 160 &&
+        data.winnerTeam is string && data.winnerTeam.size() <= 60 &&
+        data.manOfTheMatch is string && data.manOfTheMatch.size() <= 80 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, write: if false;
+    }
+
+    match /live_matches/{matchId} {
+      allow get: if isSignedIn() && isValidId(matchId) && existing().tournamentId == 'srpl_s4';
+      allow list: if isSignedIn() && existing().tournamentId == 'srpl_s4';
+
+      allow create: if isSignedIn() &&
+        isValidId(matchId) &&
+        isValidLiveMatch(incoming()) &&
+        incoming().scorerId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+        isValidId(matchId) &&
+        isValidLiveMatch(incoming()) &&
+        incoming().tournamentId == existing().tournamentId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isTournamentAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'scorerId',
+              'scorerName',
+              'teamAOverride',
+              'teamBOverride',
+              'maxOvers',
+              'tossWinner',
+              'tossDecision',
+              'phase',
+              'innings1',
+              'innings2',
+              'resultSummary',
+              'winnerTeam',
+              'manOfTheMatch',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            existing().scorerId == request.auth.uid &&
+            incoming().scorerId == existing().scorerId &&
+            existing().phase != 'COMPLETED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'teamAOverride',
+              'teamBOverride',
+              'maxOvers',
+              'tossWinner',
+              'tossDecision',
+              'phase',
+              'innings1',
+              'innings2',
+              'resultSummary',
+              'winnerTeam',
+              'manOfTheMatch',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            existing().scorerId == request.auth.uid &&
+            incoming().scorerId == existing().scorerId &&
+            existing().phase == 'COMPLETED' &&
+            incoming().phase == 'COMPLETED' &&
+            existing().manOfTheMatch == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['manOfTheMatch', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidId(matchId) &&
+        (isTournamentAdmin() || existing().scorerId == request.auth.uid);
+    }
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "entities": {
+    "LiveMatch": {
+      "title": "LiveMatch",
+      "description": "Real-time ball-by-ball cricket match scorecard and status for SRPL Season 4 fixtures.",
+      "type": "object",
+      "properties": {
+        "tournamentId": {
+          "type": "string",
+          "description": "Fixed tournament identifier (srpl_s4) used for scoped live queries."
+        },
+        "scorerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the scorer managing this match."
+        },
+        "scorerName": {
+          "type": "string",
+          "description": "Display name of the scorer."
+        },
+        "teamAOverride": {
+          "type": "string",
+          "description": "Selected or fixture Team A name."
+        },
+        "teamBOverride": {
+          "type": "string",
+          "description": "Selected or fixture Team B name."
+        },
+        "maxOvers": {
+          "type": "integer",
+          "description": "Maximum overs per innings (4 for SRPL Season 4)."
+        },
+        "tossWinner": {
+          "type": "string",
+          "description": "Team that won the toss."
+        },
+        "tossDecision": {
+          "type": "string",
+          "enum": ["BAT", "BOWL"],
+          "description": "Toss decision."
+        },
+        "phase": {
+          "type": "string",
+          "enum": ["NOT_STARTED", "INNINGS_1", "INNINGS_BREAK", "INNINGS_2", "COMPLETED"],
+          "description": "Current match phase."
+        },
+        "innings1": {
+          "type": "object",
+          "description": "First innings setup and ball-by-ball event list."
+        },
+        "innings2": {
+          "type": "object",
+          "description": "Second innings setup and ball-by-ball event list."
+        },
+        "resultSummary": {
+          "type": "string",
+          "description": "Formatted match winner and margin summary."
+        },
+        "winnerTeam": {
+          "type": "string",
+          "description": "Winning team name."
+        },
+        "manOfTheMatch": {
+          "type": "string",
+          "description": "Man of the Match player name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when match scoring started (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest ball/score update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "tournamentId",
+        "scorerId",
+        "scorerName",
+        "teamAOverride",
+        "teamBOverride",
+        "maxOvers",
+        "tossWinner",
+        "tossDecision",
+        "phase",
+        "resultSummary",
+        "winnerTeam",
+        "manOfTheMatch",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/live_matches/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/LiveMatch"
+      },
+      "description": "Real-time live match scorecards shared across all signed-in SRPL players and viewers."
+    }
+  }
+}

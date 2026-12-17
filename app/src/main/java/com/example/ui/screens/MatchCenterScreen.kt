@@ -1,17 +1,16 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.RestartAlt
@@ -20,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
@@ -59,6 +59,7 @@ fun MatchCenterScreen(
     val fixture = uiState.matches.getOrNull(matchIndex)
     val matchId = viewModel.matchIdFor(matchIndex)
     val record = uiState.scoredMatches[matchId]
+    val canEdit = viewModel.canEditMatch(record)
 
     var selectedTab by rememberSaveable(matchId) { mutableIntStateOf(0) } // 0=Live, 1=Scorecard, 2=Overs
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
@@ -115,12 +116,40 @@ fun MatchCenterScreen(
                         tint = ext.gold
                     )
                 }
-                IconButton(onClick = { showResetDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = "Reset match scorecard",
-                        tint = ext.lavender
+                if (canEdit) {
+                    IconButton(onClick = { showResetDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = "Reset match scorecard",
+                            tint = ext.lavender
+                        )
+                    }
+                }
+            }
+        }
+
+        if (uiState.actionError != null) {
+            Surface(
+                color = ext.badDeep.copy(alpha = 0.28f),
+                border = BorderStroke(1.dp, ext.badRed),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = uiState.actionError,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
                     )
+                    TextButton(onClick = viewModel::clearActionError) {
+                        Text("Dismiss", color = ext.gold)
+                    }
                 }
             }
         }
@@ -175,6 +204,9 @@ fun MatchCenterScreen(
                     LiveScorerView(
                         record = record,
                         allTeams = uiState.teams,
+                        canEdit = canEdit,
+                        isAdmin = viewModel.isTournamentAdmin,
+                        onTakeOverScoring = { viewModel.takeOverMatchScoring(matchId) },
                         onRecordBall = { r, exT, exR, isW, dType, outB, fldr, nxt ->
                             viewModel.recordBall(matchId, r, exT, exR, isW, dType, outB, fldr, nxt)
                         },

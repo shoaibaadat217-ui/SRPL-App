@@ -1,7 +1,7 @@
 package com.example.ui.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import android.util.Log
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.BallEvent
 import com.example.data.model.DismissalType
@@ -16,14 +16,19 @@ import com.example.data.model.TeamInfo
 import com.example.data.model.TossDecision
 import com.example.data.model.sameTeam
 import com.example.data.model.shortTeamName
+import com.example.data.repository.LiveMatchRepository
 import com.example.data.repository.SrplRepository
 import com.example.data.seed.SrplSeedData
 import com.example.util.CricketScorerEngine
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -34,20 +39,40 @@ data class CountdownState(
     val seconds: Long = 0
 )
 
+sealed interface CloudSyncState {
+    data object Connecting : CloudSyncState
+    data object Live : CloudSyncState
+    data class Error(val message: String) : CloudSyncState
+}
+
 data class TournamentUiState(
     val teams: List<TeamInfo> = SrplSeedData.defaultTeams,
     val matches: List<FixtureMatch> = SrplSeedData.defaultMatches,
     val scoredMatches: Map<String, MatchScorecardRecord> = emptyMap(),
+    val cloudSyncState: CloudSyncState = CloudSyncState.Connecting,
     val pointsTable: List<PointsRow> = emptyList(),
     val countdown: CountdownState = CountdownState(),
     val storyLanguage: StoryLanguage = StoryLanguage.ENGLISH,
     val isRefreshing: Boolean = false,
     val lastSyncedMs: Long = 0L,
-    val usingFallbackData: Boolean = false
+    val usingFallbackData: Boolean = false,
+    val currentUserId: String = "",
+    val currentUserName: String = "",
+    val currentUserEmail: String = "",
+    val isTournamentAdmin: Boolean = false,
+    val actionError: String? = null
 )
 
-class TournamentViewModel(application: Application) : AndroidViewModel(application) {
-    val repository = SrplRepository(application.applicationContext)
+class TournamentViewModel(
+    private val repository: SrplRepository,
+    private val liveMatchRepository: LiveMatchRepository,
+    val currentUserId: String,
+    val currentUserName: String,
+    val currentUserEmail: String
+) : ViewModel() {
+
+    val isTournamentAdmin: Boolean =
+        currentUserEmail.equals(ADMIN_EMAIL, ignoreCase = true)
 
     private val _teams = MutableStateFlow(SrplSeedData.defaultTeams)
     private val _matches = MutableStateFlow(SrplSeedData.defaultMatches)
@@ -55,46 +80,90 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
     private val _isRefreshing = MutableStateFlow(false)
     private val _lastSyncedMs = MutableStateFlow(0L)
     private val _usingFallback = MutableStateFlow(false)
+    private val _actionError = MutableStateFlow<String?>(null)
+
+    private val liveMatchesStream: StateFlow<Pair<Map<String, MatchScorecardRecord>, CloudSyncState>> =
+        liveMatchRepository.observeLiveMatches()
+            .map<Map<String, MatchScorecardRecord>, Pair<Map<String, MatchScorecardRecord>, CloudSyncState>> { records ->
+                records to CloudSyncState.Live
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing live matches", rootError)
+                emit(emptyMap<String, MatchScorecardRecord>() to CloudSyncState.Error(rootError.message ?: "Live sync error"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000L),
+                initialValue = emptyMap<String, MatchScorecardRecord>() to CloudSyncState.Connecting
+            )
 
     val uiState: StateFlow<TournamentUiState> = combine(
         _teams,
         _matches,
-        repository.scoredMatchesFlow,
+        liveMatchesStream,
         _countdown,
         combine(
             repository.storyLanguageFlow,
             _isRefreshing,
             _lastSyncedMs,
-            _usingFallback
-        ) { lang, ref, ts, fb -> Quad(lang, ref, ts, fb) }
-    ) { teams, matches, scored, countdown, meta ->
+            _usingFallback,
+            _actionError
+        ) { lang, ref, ts, fb, err -> MetaState(lang, ref, ts, fb, err) }
+    ) { teams, matches, livePair, countdown, meta ->
+        val scored = livePair.first
         TournamentUiState(
             teams = teams,
             matches = matches,
             scoredMatches = scored,
+            cloudSyncState = livePair.second,
             pointsTable = calculatePointsTable(teams, matches, scored),
             countdown = countdown,
-            storyLanguage = meta.first,
-            isRefreshing = meta.second,
-            lastSyncedMs = meta.third,
-            usingFallbackData = meta.fourth
+            storyLanguage = meta.lang,
+            isRefreshing = meta.isRefreshing,
+            lastSyncedMs = meta.lastSyncedMs,
+            usingFallbackData = meta.usingFallback,
+            currentUserId = currentUserId,
+            currentUserName = currentUserName,
+            currentUserEmail = currentUserEmail,
+            isTournamentAdmin = isTournamentAdmin,
+            actionError = meta.actionError
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = TournamentUiState(
             pointsTable = calculatePointsTable(
                 SrplSeedData.defaultTeams,
                 SrplSeedData.defaultMatches,
                 emptyMap()
             ),
-            countdown = computeCountdown()
+            countdown = computeCountdown(),
+            currentUserId = currentUserId,
+            currentUserName = currentUserName,
+            currentUserEmail = currentUserEmail,
+            isTournamentAdmin = isTournamentAdmin
         )
     )
 
     init {
         startCountdownTicker()
         startAutoSheetSync()
+    }
+
+    fun canEditMatch(record: MatchScorecardRecord?): Boolean {
+        if (record == null || record.phase == MatchPhase.NOT_STARTED || record.scorerId.isBlank()) {
+            return true
+        }
+        return record.scorerId == currentUserId || isTournamentAdmin
+    }
+
+    fun clearActionError() {
+        _actionError.value = null
     }
 
     fun refreshNow() {
@@ -129,6 +198,8 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
 
         val record = MatchScorecardRecord(
             matchId = matchId,
+            scorerId = currentUserId,
+            scorerName = currentUserName.ifBlank { currentUserEmail.ifBlank { "SRPL Scorer" } },
             teamAOverride = teamA,
             teamBOverride = teamB,
             maxOvers = maxOvers,
@@ -377,17 +448,37 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
+    fun takeOverMatchScoring(matchId: String) {
+        viewModelScope.launch {
+            val res = liveMatchRepository.takeOverScoring(
+                matchId = matchId,
+                scorerDisplayName = currentUserName.ifBlank { currentUserEmail.ifBlank { "Tournament Admin" } }
+            )
+            res.onFailure { err ->
+                _actionError.value = err.message ?: "Unable to take over scoring"
+            }
+        }
+    }
+
     fun resetMatchScorecard(matchId: String) {
         viewModelScope.launch {
-            val next = uiState.value.scoredMatches - matchId
-            repository.saveScoredMatches(next)
+            val res = liveMatchRepository.deleteMatchRecord(matchId)
+            res.onFailure { err ->
+                _actionError.value = err.message ?: "Unable to reset match"
+            }
         }
     }
 
     private fun saveMatchRecord(matchId: String, record: MatchScorecardRecord) {
         viewModelScope.launch {
-            val next = uiState.value.scoredMatches + (matchId to record)
-            repository.saveScoredMatches(next)
+            val res = liveMatchRepository.saveMatchRecord(
+                matchId = matchId,
+                record = record,
+                scorerDisplayName = currentUserName.ifBlank { currentUserEmail.ifBlank { "SRPL Scorer" } }
+            )
+            res.onFailure { err ->
+                _actionError.value = err.message ?: "Live sync write failed"
+            }
         }
     }
 
@@ -471,7 +562,6 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
                     winCount[wk] = (winCount[wk] ?: 0) + 1
                 }
 
-                // In cricket NRR, all-out innings uses full quota of balls (maxOvers * 6)
                 val b1 = if (s1.wickets >= 10) local.maxOvers * 6 else s1.legalBalls
                 val b2 = if (s2.wickets >= 10) local.maxOvers * 6 else s2.legalBalls
 
@@ -517,5 +607,16 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+    private data class MetaState(
+        val lang: StoryLanguage,
+        val isRefreshing: Boolean,
+        val lastSyncedMs: Long,
+        val usingFallback: Boolean,
+        val actionError: String?
+    )
+
+    companion object {
+        private const val TAG = "TournamentVM"
+        private const val ADMIN_EMAIL = "shoaibaadat217@gmail.com"
+    }
 }

@@ -74,6 +74,9 @@ import com.example.util.CricketScorerEngine
 fun LiveScorerView(
     record: MatchScorecardRecord,
     allTeams: List<TeamInfo>,
+    canEdit: Boolean,
+    isAdmin: Boolean,
+    onTakeOverScoring: () -> Unit,
     onRecordBall: (
         runsOffBat: Int,
         extraType: ExtraType,
@@ -262,14 +265,18 @@ fun LiveScorerView(
                                 context.startActivity(Intent.createChooser(intent, "Share Match Scorecard"))
                             }
                         )
-                        GoldOutlinedButton(
-                            text = if (record.manOfTheMatch.isBlank()) "Pick Man of the Match" else "Change MOTM",
-                            onClick = { showMotmDialog = true }
-                        )
-                        GoldOutlinedButton(
-                            text = "↩ Undo Last Ball",
-                            onClick = onUndoBall
-                        )
+                        if (isAdmin || (canEdit && record.manOfTheMatch.isBlank())) {
+                            GoldOutlinedButton(
+                                text = if (record.manOfTheMatch.isBlank()) "Pick Man of the Match" else "Change MOTM",
+                                onClick = { showMotmDialog = true }
+                            )
+                        }
+                        if (isAdmin) {
+                            GoldOutlinedButton(
+                                text = "↩ Undo Last Ball",
+                                onClick = onUndoBall
+                            )
+                        }
                     }
                 }
             }
@@ -305,15 +312,23 @@ fun LiveScorerView(
                         textAlign = TextAlign.Center
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GoldPrimaryButton(
-                            text = "Start 2nd Innings",
-                            onClick = { showSecondInningsDialog = true },
-                            modifier = Modifier.testTag("start_second_innings_button")
-                        )
-                        GoldOutlinedButton(
-                            text = "↩ Undo",
-                            onClick = onUndoBall
-                        )
+                        if (canEdit) {
+                            GoldPrimaryButton(
+                                text = "Start 2nd Innings",
+                                onClick = { showSecondInningsDialog = true },
+                                modifier = Modifier.testTag("start_second_innings_button")
+                            )
+                            GoldOutlinedButton(
+                                text = "↩ Undo",
+                                onClick = onUndoBall
+                            )
+                        } else {
+                            Text(
+                                text = "Scorer (${record.scorerName.ifBlank { "Official" }}) jald hi 2nd innings shuru karenge...",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.gold
+                            )
+                        }
                     }
                 }
             }
@@ -332,15 +347,17 @@ fun LiveScorerView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("BATTERS", style = MaterialTheme.typography.labelMedium, color = ext.gold)
-                        TextButton(onClick = onSwapStrike) {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = "Swap strike",
-                                tint = ext.gold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Swap Strike", color = ext.gold, style = MaterialTheme.typography.labelMedium)
+                        if (canEdit) {
+                            TextButton(onClick = onSwapStrike) {
+                                Icon(
+                                    imageVector = Icons.Default.SwapHoriz,
+                                    contentDescription = "Swap strike",
+                                    tint = ext.gold,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Swap Strike", color = ext.gold, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
 
@@ -403,12 +420,14 @@ fun LiveScorerView(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = { showBowlerDialog = true },
-                            border = BorderStroke(1.dp, ext.gold),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.gold)
-                        ) {
-                            Text("Change", style = MaterialTheme.typography.labelMedium)
+                        if (canEdit) {
+                            OutlinedButton(
+                                onClick = { showBowlerDialog = true },
+                                border = BorderStroke(1.dp, ext.gold),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.gold)
+                            ) {
+                                Text("Change", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
 
@@ -429,8 +448,38 @@ fun LiveScorerView(
                 }
             }
 
-            // Over Complete Prompt OR Scoring Keypad
-            if (activeSummary.needsNewBowler) {
+            if (!canEdit) {
+                Card(
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+                    border = BorderStroke(1.dp, ext.okMint.copy(alpha = 0.6f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "● LIVE VIEWER MODE",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ext.okMint
+                        )
+                        Text(
+                            text = "Live scoring ${record.scorerName.ifBlank { "Official Scorer" }} ke phone se chal rahi hai. Score har ball par yahan auto-update hoga.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.lavender,
+                            textAlign = TextAlign.Center
+                        )
+                        if (isAdmin) {
+                            GoldOutlinedButton(
+                                text = "Take Over Scoring (Admin)",
+                                onClick = onTakeOverScoring
+                            )
+                        }
+                    }
+                }
+            } else if (activeSummary.needsNewBowler) {
                 Card(
                     modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),

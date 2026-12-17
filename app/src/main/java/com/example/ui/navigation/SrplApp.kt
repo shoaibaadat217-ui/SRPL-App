@@ -1,6 +1,5 @@
 package com.example.ui.navigation
 
-import android.app.Activity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -31,8 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -40,6 +42,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.R
+import com.example.data.repository.LiveMatchRepository
+import com.example.data.repository.SrplRepository
+import com.example.ui.auth.findActivity
 import com.example.ui.screens.FixturesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LeagueInfoScreen
@@ -47,6 +53,7 @@ import com.example.ui.screens.MatchCenterScreen
 import com.example.ui.screens.TeamsScreen
 import com.example.ui.theme.LocalSrplColors
 import com.example.ui.viewmodel.TournamentViewModel
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -76,10 +83,33 @@ private val topLevelDestinations = listOf(
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
 fun SrplApp(
-    tournamentViewModel: TournamentViewModel = viewModel()
+    currentUserId: String,
+    currentUserName: String,
+    currentUserEmail: String,
+    onSignOut: () -> Unit
 ) {
+    val tournamentViewModel: TournamentViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                TournamentViewModel(
+                    repository = SrplRepository(app.applicationContext),
+                    liveMatchRepository = LiveMatchRepository(db),
+                    currentUserId = currentUserId,
+                    currentUserName = currentUserName,
+                    currentUserEmail = currentUserEmail
+                )
+            }
+        }
+    )
+
     val context = LocalContext.current
-    val activity = context as? Activity
+    val activity = context.findActivity()
     val windowSizeClass = if (activity != null) calculateWindowSizeClass(activity) else null
     val useNavRail = windowSizeClass?.widthSizeClass != null &&
         windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
@@ -177,6 +207,7 @@ fun SrplApp(
                     HomeScreen(
                         uiState = tournamentState,
                         onNavigateToFixtures = { navigateTopLevel(SrplRoute.Fixtures) },
+                        onSignOut = onSignOut,
                         contentPadding = innerPadding
                     )
                 }

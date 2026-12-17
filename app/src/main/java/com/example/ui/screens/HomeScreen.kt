@@ -33,9 +33,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -75,6 +76,7 @@ import com.example.ui.viewmodel.TournamentUiState
 fun HomeScreen(
     uiState: TournamentUiState,
     onNavigateToFixtures: () -> Unit,
+    onSignOut: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {
@@ -161,6 +163,13 @@ fun HomeScreen(
                         cm.setPrimaryClip(ClipData.newPlainText("UPI ID", SrplSeedData.UPI_ID))
                         Toast.makeText(context, "UPI ID copied: ${SrplSeedData.UPI_ID}", Toast.LENGTH_SHORT).show()
                     }
+                )
+
+                AccountStatusCard(
+                    userName = uiState.currentUserName,
+                    userEmail = uiState.currentUserEmail,
+                    isAdmin = uiState.isTournamentAdmin,
+                    onSignOut = onSignOut
                 )
             }
         }
@@ -447,6 +456,65 @@ private fun UpiQrCard(onCopyUpi: () -> Unit) {
                 color = ext.lavender,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+@Composable
+private fun AccountStatusCard(
+    userName: String,
+    userEmail: String,
+    isAdmin: Boolean,
+    onSignOut: () -> Unit
+) {
+    val ext = LocalSrplColors.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+        border = BorderStroke(1.dp, ext.borderPurple)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CloudDone,
+                    contentDescription = null,
+                    tint = ext.okMint,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = userName.ifBlank { userEmail.ifBlank { "Signed In" } },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (isAdmin) "Tournament Admin · Cloud Live" else "Cloud Live Viewer / Scorer",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isAdmin) ext.gold else ext.lavender
+                    )
+                }
+            }
+            IconButton(
+                onClick = onSignOut,
+                modifier = Modifier.testTag("sign_out_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                    contentDescription = "Sign out",
+                    tint = ext.gold
+                )
+            }
         }
     }
 }

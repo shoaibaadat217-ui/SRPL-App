@@ -67,6 +67,8 @@ data class InningsSetup(
 @Serializable
 data class MatchScorecardRecord(
     val matchId: String,
+    val scorerId: String = "",
+    val scorerName: String = "",
     val teamAOverride: String = "",
     val teamBOverride: String = "",
     val maxOvers: Int = 4,
