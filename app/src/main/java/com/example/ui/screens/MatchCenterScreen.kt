@@ -1,0 +1,213 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.model.MatchPhase
+import com.example.data.model.shortTeamName
+import com.example.ui.theme.LocalSrplColors
+import com.example.ui.viewmodel.TournamentUiState
+import com.example.ui.viewmodel.TournamentViewModel
+import com.example.util.CricketScorerEngine
+
+@Composable
+fun MatchCenterScreen(
+    matchIndex: Int,
+    uiState: TournamentUiState,
+    viewModel: TournamentViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalSrplColors.current
+    val context = LocalContext.current
+    val fixture = uiState.matches.getOrNull(matchIndex)
+    val matchId = viewModel.matchIdFor(matchIndex)
+    val record = uiState.scoredMatches[matchId]
+
+    var selectedTab by rememberSaveable(matchId) { mutableIntStateOf(0) } // 0=Live, 1=Scorecard, 2=Overs
+    var showResetDialog by rememberSaveable { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+    ) {
+        // Top Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to fixtures",
+                    tint = ext.gold
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                val teamA = record?.teamAOverride?.takeIf { it.isNotBlank() } ?: fixture?.teamA.orEmpty()
+                val teamB = record?.teamBOverride?.takeIf { it.isNotBlank() } ?: fixture?.teamB.orEmpty()
+                Text(
+                    text = "${shortTeamName(teamA)} vs ${shortTeamName(teamB)}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = fixture?.label?.ifBlank { "SRPL Season 4" } ?: "SRPL Season 4",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.lavender
+                )
+            }
+            if (record != null && record.innings1 != null) {
+                IconButton(
+                    onClick = {
+                        val text = CricketScorerEngine.buildShareableScorecard(record)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share Scorecard"))
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = "Share scorecard",
+                        tint = ext.gold
+                    )
+                }
+                IconButton(onClick = { showResetDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Default.RestartAlt,
+                        contentDescription = "Reset match scorecard",
+                        tint = ext.lavender
+                    )
+                }
+            }
+        }
+
+        TabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = ext.bgDeep,
+            contentColor = ext.gold,
+            indicator = { tabPositions ->
+                TabRowDefaults.SecondaryIndicator(
+                    modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                    color = ext.gold
+                )
+            }
+        ) {
+            listOf("Live", "Scorecard", "Overs").forEachIndexed { idx, title ->
+                Tab(
+                    selected = selectedTab == idx,
+                    onClick = { selectedTab = idx },
+                    text = {
+                        Text(
+                            text = title,
+                            fontWeight = if (selectedTab == idx) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selectedTab == idx) ext.gold else ext.lavender
+                        )
+                    }
+                )
+            }
+        }
+
+        when (selectedTab) {
+            0 -> {
+                if (record == null || record.phase == MatchPhase.NOT_STARTED) {
+                    MatchSetupView(
+                        defaultTeamA = fixture?.teamA.orEmpty(),
+                        defaultTeamB = fixture?.teamB.orEmpty(),
+                        allTeams = uiState.teams,
+                        onStartMatch = { tA, tB, tossW, tossD, s, ns, b ->
+                            viewModel.startMatch(
+                                matchId = matchId,
+                                teamA = tA,
+                                teamB = tB,
+                                tossWinner = tossW,
+                                tossDecision = tossD,
+                                openingStriker = s,
+                                openingNonStriker = ns,
+                                openingBowler = b
+                            )
+                        }
+                    )
+                } else {
+                    LiveScorerView(
+                        record = record,
+                        allTeams = uiState.teams,
+                        onRecordBall = { r, exT, exR, isW, dType, outB, fldr, nxt ->
+                            viewModel.recordBall(matchId, r, exT, exR, isW, dType, outB, fldr, nxt)
+                        },
+                        onUndoBall = { viewModel.undoLastBall(matchId) },
+                        onSwapStrike = { viewModel.swapStrike(matchId) },
+                        onSelectNewBowler = { viewModel.selectNewBowler(matchId, it) },
+                        onStartSecondInnings = { s, ns, b ->
+                            viewModel.startSecondInnings(matchId, s, ns, b)
+                        },
+                        onEndInningsEarly = { viewModel.endInningsEarly(matchId) },
+                        onSetManOfTheMatch = { viewModel.setManOfTheMatch(matchId, it) }
+                    )
+                }
+            }
+            1 -> ScorecardTabView(record = record, allTeams = uiState.teams)
+            2 -> OversTabView(record = record)
+        }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset Match Scorecard?") },
+            text = { Text("Is match ka saara live score aur scorecard data reset ho jayega.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.resetMatchScorecard(matchId)
+                    showResetDialog = false
+                }) { Text("Reset", color = ext.badRed) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}

@@ -1,0 +1,988 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.DismissalType
+import com.example.data.model.ExtraType
+import com.example.data.model.MatchPhase
+import com.example.data.model.MatchScorecardRecord
+import com.example.data.model.TeamInfo
+import com.example.data.model.shortTeamName
+import com.example.ui.components.GoldOutlinedButton
+import com.example.ui.components.GoldPrimaryButton
+import com.example.ui.components.TeamLogoImage
+import com.example.ui.theme.LocalSrplColors
+import com.example.util.CricketScorerEngine
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LiveScorerView(
+    record: MatchScorecardRecord,
+    allTeams: List<TeamInfo>,
+    onRecordBall: (
+        runsOffBat: Int,
+        extraType: ExtraType,
+        extraRuns: Int,
+        isWicket: Boolean,
+        dismissalType: DismissalType?,
+        outBatter: String?,
+        fielder: String,
+        nextBatter: String?
+    ) -> Unit,
+    onUndoBall: () -> Unit,
+    onSwapStrike: () -> Unit,
+    onSelectNewBowler: (String) -> Unit,
+    onStartSecondInnings: (striker: String, nonStriker: String, bowler: String) -> Unit,
+    onEndInningsEarly: () -> Unit,
+    onSetManOfTheMatch: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalSrplColors.current
+    val context = LocalContext.current
+
+    val inn1 = record.innings1 ?: return
+    val s1 = CricketScorerEngine.computeInnings(inn1, record.maxOvers)
+    val s2 = record.innings2?.let { CricketScorerEngine.computeInnings(it, record.maxOvers, s1.totalRuns + 1) }
+
+    val isInn2 = record.phase == MatchPhase.INNINGS_2 || record.phase == MatchPhase.COMPLETED
+    val activeSummary = if (isInn2 && s2 != null) s2 else s1
+
+    var showBowlerDialog by remember { mutableStateOf(false) }
+    var showExtraDialog by remember { mutableStateOf<ExtraType?>(null) }
+    var showWicketDialog by remember { mutableStateOf(false) }
+    var showSecondInningsDialog by remember { mutableStateOf(false) }
+    var showEndInningsConfirm by remember { mutableStateOf(false) }
+    var showMotmDialog by remember { mutableStateOf(false) }
+
+    val batSquad = remember(activeSummary.battingTeam, allTeams) {
+        CricketScorerEngine.getSquadForTeam(activeSummary.battingTeam, allTeams)
+    }
+    val bowlSquad = remember(activeSummary.bowlingTeam, allTeams) {
+        CricketScorerEngine.getSquadForTeam(activeSummary.bowlingTeam, allTeams)
+    }
+
+    val outBattersSet = activeSummary.batOrder.filter { it.isOut }.map { it.name }.toSet()
+    val availableBatters = batSquad.filter {
+        it !in outBattersSet && it != activeSummary.currentStriker && it != activeSummary.currentNonStriker
+    }
+
+    val bowlerLegalBallsMap = activeSummary.bowlOrder.associate { it.name to it.legalBalls }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Scoreboard Header Card
+        Card(
+            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+            border = BorderStroke(1.5.dp, ext.gold.copy(alpha = 0.65f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(ext.borderPurple.copy(alpha = 0.55f), ext.cardElevated)
+                        )
+                    )
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TeamLogoImage(teamName = activeSummary.battingTeam, size = 34.dp, isCircle = true)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = shortTeamName(activeSummary.battingTeam),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White
+                            )
+                            Text(
+                                text = if (isInn2 && s2 != null) "2nd Innings" else "1st Innings",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.lavender
+                            )
+                        }
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "${activeSummary.totalRuns}/${activeSummary.wickets}",
+                            style = MaterialTheme.typography.displayLarge,
+                            color = ext.gold
+                        )
+                        Text(
+                            text = "(${activeSummary.oversDisplay}/${record.maxOvers} Ov) · CRR ${CricketScorerEngine.formatDecimal(activeSummary.crr)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.lavender
+                        )
+                    }
+                }
+
+                if (isInn2 && s2 != null) {
+                    val target = s1.totalRuns + 1
+                    val need = (target - s2.totalRuns).coerceAtLeast(0)
+                    val ballsLeft = (record.maxOvers * 6 - s2.legalBalls).coerceAtLeast(0)
+                    val rrr = if (ballsLeft > 0) (need * 6.0) / ballsLeft else 0.0
+                    Surface(
+                        color = ext.cardInner,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (record.phase == MatchPhase.COMPLETED) {
+                                "🏆 ${record.resultSummary}"
+                            } else {
+                                "Target $target · Need $need runs in $ballsLeft balls · RRR ${CricketScorerEngine.formatDecimal(rrr)}"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (record.phase == MatchPhase.COMPLETED) ext.okMint else ext.gold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "${shortTeamName(record.tossWinner)} won toss & chose to ${record.tossDecision.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.lavender
+                    )
+                }
+            }
+        }
+
+        // Phase banners: Completed or Innings Break
+        if (record.phase == MatchPhase.COMPLETED) {
+            Card(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+                border = BorderStroke(1.5.dp, ext.okMint)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "🏆 MATCH COMPLETED",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.okMint
+                    )
+                    Text(
+                        text = record.resultSummary,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    if (record.manOfTheMatch.isNotBlank()) {
+                        Text(
+                            text = "⭐ Man of the Match: ${record.manOfTheMatch}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ext.gold
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GoldPrimaryButton(
+                            text = "Share Scorecard",
+                            onClick = {
+                                val text = CricketScorerEngine.buildShareableScorecard(record)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, text)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share Match Scorecard"))
+                            }
+                        )
+                        GoldOutlinedButton(
+                            text = if (record.manOfTheMatch.isBlank()) "Pick Man of the Match" else "Change MOTM",
+                            onClick = { showMotmDialog = true }
+                        )
+                        GoldOutlinedButton(
+                            text = "↩ Undo Last Ball",
+                            onClick = onUndoBall
+                        )
+                    }
+                }
+            }
+            return@Column
+        }
+
+        if (record.phase == MatchPhase.INNINGS_BREAK) {
+            Card(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+                border = BorderStroke(1.5.dp, ext.gold)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "1st Innings Complete!",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = ext.gold
+                    )
+                    Text(
+                        text = "${shortTeamName(s1.battingTeam)}: ${s1.totalRuns}/${s1.wickets} (${s1.oversDisplay} Ov)",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "${shortTeamName(s1.bowlingTeam)} ko jeetne ke liye ${s1.totalRuns + 1} runs chahiye (${record.maxOvers} overs).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ext.lavender,
+                        textAlign = TextAlign.Center
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GoldPrimaryButton(
+                            text = "Start 2nd Innings",
+                            onClick = { showSecondInningsDialog = true },
+                            modifier = Modifier.testTag("start_second_innings_button")
+                        )
+                        GoldOutlinedButton(
+                            text = "↩ Undo",
+                            onClick = onUndoBall
+                        )
+                    }
+                }
+            }
+        } else {
+            // Active Batters Card
+            Card(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+                border = BorderStroke(1.dp, ext.borderPurple)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("BATTERS", style = MaterialTheme.typography.labelMedium, color = ext.gold)
+                        TextButton(onClick = onSwapStrike) {
+                            Icon(
+                                imageVector = Icons.Default.SwapHoriz,
+                                contentDescription = "Swap strike",
+                                tint = ext.gold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Swap Strike", color = ext.gold, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    val strikerLine = activeSummary.batOrder.find { it.name == activeSummary.currentStriker }
+                    val nonStrikerLine = activeSummary.batOrder.find { it.name == activeSummary.currentNonStriker }
+
+                    BatterLiveRow(
+                        name = activeSummary.currentStriker,
+                        isStriker = true,
+                        runs = strikerLine?.runs ?: 0,
+                        balls = strikerLine?.balls ?: 0,
+                        fours = strikerLine?.fours ?: 0,
+                        sixes = strikerLine?.sixes ?: 0
+                    )
+                    HorizontalDivider(
+                        color = ext.borderPurple.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                    BatterLiveRow(
+                        name = activeSummary.currentNonStriker,
+                        isStriker = false,
+                        runs = nonStrikerLine?.runs ?: 0,
+                        balls = nonStrikerLine?.balls ?: 0,
+                        fours = nonStrikerLine?.fours ?: 0,
+                        sixes = nonStrikerLine?.sixes ?: 0
+                    )
+                }
+            }
+
+            // Active Bowler & This Over Card
+            Card(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+                border = BorderStroke(1.dp, ext.borderPurple)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val bowlerLine = activeSummary.bowlOrder.find { it.name == activeSummary.currentBowler }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("BOWLER (Max 1 Over)", style = MaterialTheme.typography.labelSmall, color = ext.lavender)
+                            Text(
+                                text = activeSummary.currentBowler,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White
+                            )
+                        }
+                        if (bowlerLine != null) {
+                            Text(
+                                text = "${bowlerLine.oversDisplay}-${bowlerLine.maidens}-${bowlerLine.runsConceded}-${bowlerLine.wickets}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ext.gold
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = { showBowlerDialog = true },
+                            border = BorderStroke(1.dp, ext.gold),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.gold)
+                        ) {
+                            Text("Change", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("This Over:", style = MaterialTheme.typography.labelMedium, color = ext.lavender)
+                        if (activeSummary.currentOverChips.isEmpty()) {
+                            Text("—", style = MaterialTheme.typography.labelMedium, color = ext.lavender)
+                        } else {
+                            activeSummary.currentOverChips.forEach { chip -> BallChipBadge(chip) }
+                        }
+                    }
+                }
+            }
+
+            // Over Complete Prompt OR Scoring Keypad
+            if (activeSummary.needsNewBowler) {
+                Card(
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+                    border = BorderStroke(2.dp, ext.gold)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Over Complete! Naya Bowler Chuno",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ext.gold
+                        )
+                        Text(
+                            text = "SRPL Rule: Ek bowler maximum 1 over (6 balls) dal sakta hai.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.lavender,
+                            textAlign = TextAlign.Center
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            GoldPrimaryButton(
+                                text = "Select Next Bowler",
+                                onClick = { showBowlerDialog = true },
+                                modifier = Modifier.testTag("select_next_bowler_button")
+                            )
+                            GoldOutlinedButton(
+                                text = "↩ Undo Ball",
+                                onClick = onUndoBall
+                            )
+                        }
+                    }
+                }
+            } else {
+                // CricHeroes-style Ball Scoring Keypad
+                Card(
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+                    border = BorderStroke(1.dp, ext.borderPurple)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ScorePadButton("0", Modifier.weight(1f)) {
+                                onRecordBall(0, ExtraType.NONE, 0, false, null, null, "", null)
+                            }
+                            ScorePadButton("1", Modifier.weight(1f)) {
+                                onRecordBall(1, ExtraType.NONE, 0, false, null, null, "", null)
+                            }
+                            ScorePadButton("2", Modifier.weight(1f)) {
+                                onRecordBall(2, ExtraType.NONE, 0, false, null, null, "", null)
+                            }
+                            ScorePadButton("3", Modifier.weight(1f)) {
+                                onRecordBall(3, ExtraType.NONE, 0, false, null, null, "", null)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ScorePadButton("4", Modifier.weight(1f), highlightGold = true) {
+                                onRecordBall(4, ExtraType.NONE, 0, false, null, null, "", null)
+                            }
+                            ScorePadButton("6", Modifier.weight(1f), highlightGold = true) {
+                                onRecordBall(6, ExtraType.NONE, 0, false, null, null, "", null)
+                            }
+                            ScorePadButton("WD", Modifier.weight(1f), isExtra = true) {
+                                showExtraDialog = ExtraType.WIDE
+                            }
+                            ScorePadButton("NB", Modifier.weight(1f), isExtra = true) {
+                                showExtraDialog = ExtraType.NO_BALL
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ScorePadButton("BYE", Modifier.weight(1f), isExtra = true) {
+                                showExtraDialog = ExtraType.BYE
+                            }
+                            ScorePadButton("LB", Modifier.weight(1f), isExtra = true) {
+                                showExtraDialog = ExtraType.LEG_BYE
+                            }
+                            Button(
+                                onClick = { showWicketDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ext.badDeep,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("score_wicket_button")
+                            ) {
+                                Text("OUT", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                            }
+                            OutlinedButton(
+                                onClick = onUndoBall,
+                                enabled = activeSummary.overSummaries.isNotEmpty() ||
+                                    (isInn2 && record.innings2?.balls?.isEmpty() == true),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.5.dp, ext.gold),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.gold),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("score_undo_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Undo,
+                                    contentDescription = "Undo last ball",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("UNDO", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showEndInningsConfirm = true }) {
+                                Text(
+                                    text = if (isInn2) "Declare / End Match" else "End 1st Innings",
+                                    color = ext.lavender,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Bowler Picker Dialog (enforcing SRPL Max 1 Over per bowler)
+    if (showBowlerDialog) {
+        AlertDialog(
+            onDismissRequest = { showBowlerDialog = false },
+            title = { Text("Select Bowler (Max 1 Over)") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    bowlSquad.forEach { bowler ->
+                        val ballsBowled = bowlerLegalBallsMap[bowler] ?: 0
+                        val maxedOut = ballsBowled >= 6
+                        Surface(
+                            onClick = {
+                                onSelectNewBowler(bowler)
+                                showBowlerDialog = false
+                            },
+                            enabled = !maxedOut,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (maxedOut) ext.cardInner.copy(alpha = 0.4f) else ext.cardInner,
+                            border = BorderStroke(
+                                1.dp,
+                                if (bowler == activeSummary.currentBowler) ext.gold else ext.borderPurple
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = bowler,
+                                    color = if (maxedOut) ext.lavender.copy(alpha = 0.5f) else Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (maxedOut) "1.0 ov (Max)" else "${ballsBowled / 6}.${ballsBowled % 6} ov",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (maxedOut) ext.badRed else ext.gold
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBowlerDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    // Extra Runs Dialog (WD, NB, BYE, LB)
+    showExtraDialog?.let { extraType ->
+        var runsSelected by remember { mutableIntStateOf(0) }
+        var isOffBat by remember { mutableStateOf(extraType == ExtraType.NO_BALL) }
+        AlertDialog(
+            onDismissRequest = { showExtraDialog = null },
+            title = {
+                Text(
+                    when (extraType) {
+                        ExtraType.WIDE -> "Wide Ball (+1 extra)"
+                        ExtraType.NO_BALL -> "No Ball (+1 extra, ball not counted)"
+                        ExtraType.BYE -> "Bye Runs"
+                        ExtraType.LEG_BYE -> "Leg Bye Runs"
+                        ExtraType.NONE -> ""
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (extraType == ExtraType.WIDE || extraType == ExtraType.NO_BALL) {
+                            "Penalty +1 ke alawa kitne runs bane?"
+                        } else {
+                            "Kitne runs bane?"
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    val choices = if (extraType == ExtraType.BYE || extraType == ExtraType.LEG_BYE) {
+                        listOf(1, 2, 3, 4)
+                    } else {
+                        listOf(0, 1, 2, 3, 4, 6)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        choices.forEach { r ->
+                            FilterChip(
+                                selected = runsSelected == r,
+                                onClick = { runsSelected = r },
+                                label = { Text("+$r") }
+                            )
+                        }
+                    }
+                    if (extraType == ExtraType.NO_BALL && runsSelected > 0) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = isOffBat, onCheckedChange = { isOffBat = it })
+                            Text("Bat se runs bane (Striker ke account me)")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (extraType) {
+                        ExtraType.WIDE -> onRecordBall(0, ExtraType.WIDE, 1 + runsSelected, false, null, null, "", null)
+                        ExtraType.NO_BALL -> {
+                            val batRuns = if (isOffBat) runsSelected else 0
+                            val extra = if (isOffBat) 1 else 1 + runsSelected
+                            onRecordBall(batRuns, ExtraType.NO_BALL, extra, false, null, null, "", null)
+                        }
+                        ExtraType.BYE -> onRecordBall(0, ExtraType.BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null)
+                        ExtraType.LEG_BYE -> onRecordBall(0, ExtraType.LEG_BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null)
+                        ExtraType.NONE -> Unit
+                    }
+                    showExtraDialog = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExtraDialog = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Wicket Dialog
+    if (showWicketDialog) {
+        var isOnNoBall by remember { mutableStateOf(false) }
+        var dismissalType by remember { mutableStateOf(DismissalType.BOWLED) }
+        var outBatter by remember { mutableStateOf(activeSummary.currentStriker) }
+        var fielder by remember { mutableStateOf(bowlSquad.firstOrNull().orEmpty()) }
+        var nextBatter by remember { mutableStateOf(availableBatters.firstOrNull()) }
+        var completedRuns by remember { mutableIntStateOf(0) }
+
+        val allowedTypes = if (isOnNoBall) {
+            listOf(DismissalType.RUN_OUT)
+        } else {
+            DismissalType.entries
+        }
+        val effectiveDismissalType = if (dismissalType in allowedTypes) {
+            dismissalType
+        } else {
+            DismissalType.RUN_OUT
+        }
+        val effectiveOutBatter = if (effectiveDismissalType == DismissalType.RUN_OUT) {
+            outBatter
+        } else {
+            activeSummary.currentStriker
+        }
+
+        AlertDialog(
+            onDismissRequest = { showWicketDialog = false },
+            title = { Text("Wicket Details") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = isOnNoBall, onCheckedChange = { isOnNoBall = it })
+                        Text(
+                            text = "No Ball par out? (Sirf Run Out allowed)",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+
+                    Text("Dismissal Type", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        allowedTypes.forEach { type ->
+                            FilterChip(
+                                selected = effectiveDismissalType == type,
+                                onClick = { dismissalType = type },
+                                label = { Text(type.label) }
+                            )
+                        }
+                    }
+
+                    if (effectiveDismissalType == DismissalType.RUN_OUT) {
+                        Text("Kaun out hua?", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(activeSummary.currentStriker, activeSummary.currentNonStriker).forEach { b ->
+                                FilterChip(
+                                    selected = outBatter == b,
+                                    onClick = { outBatter = b },
+                                    label = { Text(b) }
+                                )
+                            }
+                        }
+                        Text("Out hone se pehle runs completed", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(0, 1, 2).forEach { r ->
+                                FilterChip(
+                                    selected = completedRuns == r,
+                                    onClick = { completedRuns = r },
+                                    label = { Text("$r") }
+                                )
+                            }
+                        }
+                    }
+
+                    if (effectiveDismissalType == DismissalType.CAUGHT ||
+                        effectiveDismissalType == DismissalType.RUN_OUT ||
+                        effectiveDismissalType == DismissalType.STUMPED
+                    ) {
+                        PlayerDropdown(
+                            label = "Fielder / Keeper",
+                            selected = fielder,
+                            options = bowlSquad,
+                            onSelect = { fielder = it }
+                        )
+                    }
+
+                    if (availableBatters.isNotEmpty() && activeSummary.wickets < 9) {
+                        PlayerDropdown(
+                            label = "Next Batter",
+                            selected = nextBatter ?: availableBatters.first(),
+                            options = availableBatters,
+                            onSelect = { nextBatter = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRecordBall(
+                        if (effectiveDismissalType == DismissalType.RUN_OUT) completedRuns else 0,
+                        if (isOnNoBall) ExtraType.NO_BALL else ExtraType.NONE,
+                        if (isOnNoBall) 1 else 0,
+                        true,
+                        effectiveDismissalType,
+                        effectiveOutBatter,
+                        fielder,
+                        nextBatter
+                    )
+                    showWicketDialog = false
+                }) { Text("Confirm OUT") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWicketDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // 2nd Innings Openers Dialog
+    if (showSecondInningsDialog) {
+        val inn2BatSquad = remember(s1.bowlingTeam, allTeams) {
+            CricketScorerEngine.getSquadForTeam(s1.bowlingTeam, allTeams)
+        }
+        val inn2BowlSquad = remember(s1.battingTeam, allTeams) {
+            CricketScorerEngine.getSquadForTeam(s1.battingTeam, allTeams)
+        }
+        var striker by remember { mutableStateOf(inn2BatSquad.getOrElse(0) { "Batter 1" }) }
+        var nonStriker by remember { mutableStateOf(inn2BatSquad.getOrElse(1) { "Batter 2" }) }
+        var bowler by remember { mutableStateOf(inn2BowlSquad.getOrElse(0) { "Bowler 1" }) }
+
+        AlertDialog(
+            onDismissRequest = { showSecondInningsDialog = false },
+            title = { Text("2nd Innings · ${shortTeamName(s1.bowlingTeam)}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PlayerDropdown(
+                        label = "Striker *",
+                        selected = striker,
+                        options = inn2BatSquad.filter { it != nonStriker },
+                        onSelect = { striker = it }
+                    )
+                    PlayerDropdown(
+                        label = "Non-Striker",
+                        selected = nonStriker,
+                        options = inn2BatSquad.filter { it != striker },
+                        onSelect = { nonStriker = it }
+                    )
+                    PlayerDropdown(
+                        label = "Opening Bowler (${shortTeamName(s1.battingTeam)})",
+                        selected = bowler,
+                        options = inn2BowlSquad,
+                        onSelect = { bowler = it }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onStartSecondInnings(striker, nonStriker, bowler)
+                        showSecondInningsDialog = false
+                    }
+                ) { Text("Start 2nd Innings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSecondInningsDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showEndInningsConfirm) {
+        AlertDialog(
+            onDismissRequest = { showEndInningsConfirm = false },
+            title = { Text(if (isInn2) "Match Finish Karein?" else "1st Innings Khatam Karein?") },
+            text = { Text("Current innings yahin complete mark ho jayegi.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onEndInningsEarly()
+                    showEndInningsConfirm = false
+                }) { Text("Confirm") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndInningsConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showMotmDialog) {
+        val candidates = (s1.batOrder.map { it.name } + s1.bowlOrder.map { it.name } +
+            (s2?.batOrder?.map { it.name } ?: emptyList()) +
+            (s2?.bowlOrder?.map { it.name } ?: emptyList())).distinct()
+        var chosen by remember { mutableStateOf(record.manOfTheMatch.ifBlank { candidates.firstOrNull().orEmpty() }) }
+        AlertDialog(
+            onDismissRequest = { showMotmDialog = false },
+            title = { Text("Man of the Match") },
+            text = {
+                if (candidates.isNotEmpty()) {
+                    PlayerDropdown(
+                        label = "Select Player",
+                        selected = chosen,
+                        options = candidates,
+                        onSelect = { chosen = it }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (chosen.isNotBlank()) onSetManOfTheMatch(chosen)
+                    showMotmDialog = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMotmDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BatterLiveRow(
+    name: String,
+    isStriker: Boolean,
+    runs: Int,
+    balls: Int,
+    fours: Int,
+    sixes: Int
+) {
+    val ext = LocalSrplColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = if (isStriker) "$name *" else name,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (isStriker) ext.gold else Color.White,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "$runs ($balls)  •  ${fours}×4  ${sixes}×6",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+    }
+}
+
+@Composable
+private fun ScorePadButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    highlightGold: Boolean = false,
+    isExtra: Boolean = false,
+    onClick: () -> Unit
+) {
+    val ext = LocalSrplColors.current
+    val bg = when {
+        highlightGold -> ext.gold
+        isExtra -> ext.borderPurple
+        else -> ext.cardInner
+    }
+    val fg = if (highlightGold) MaterialTheme.colorScheme.onPrimary else Color.White
+
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg),
+        border = if (!highlightGold) BorderStroke(1.dp, ext.borderPurple) else null,
+        modifier = modifier
+            .height(54.dp)
+            .testTag("score_btn_$label")
+    ) {
+        Text(
+            text = label,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 16.sp
+        )
+    }
+}

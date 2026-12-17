@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AuctionState
+import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.StoryLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -28,6 +29,7 @@ class SrplPreferences(private val context: Context) {
         val LIVE_PASS = stringPreferencesKey("srpl_live_pass")
         val AUCTION_STATE = stringPreferencesKey("srpl_auction_state")
         val CAPTAIN_TEAM = stringPreferencesKey("srpl_captain_team")
+        val SCORED_MATCHES = stringPreferencesKey("srpl_scored_matches_v1")
     }
 
     val storyLanguageFlow: Flow<StoryLanguage> = context.srplDataStore.data.map { prefs ->
@@ -36,6 +38,12 @@ class SrplPreferences(private val context: Context) {
         } else {
             StoryLanguage.ENGLISH
         }
+    }
+
+    val scoredMatchesFlow: Flow<Map<String, MatchScorecardRecord>> = context.srplDataStore.data.map { prefs ->
+        val raw = prefs[Keys.SCORED_MATCHES] ?: return@map emptyMap()
+        runCatching { json.decodeFromString<Map<String, MatchScorecardRecord>>(raw) }
+            .getOrDefault(emptyMap())
     }
 
     val isAuctionAuthenticatedFlow: Flow<Boolean> = context.srplDataStore.data.map { prefs ->
@@ -52,6 +60,11 @@ class SrplPreferences(private val context: Context) {
 
     suspend fun setStoryLanguage(lang: StoryLanguage) {
         context.srplDataStore.edit { it[Keys.STORY_LANG] = lang.code }
+    }
+
+    suspend fun saveScoredMatches(records: Map<String, MatchScorecardRecord>) {
+        val encoded = json.encodeToString(records)
+        context.srplDataStore.edit { it[Keys.SCORED_MATCHES] = encoded }
     }
 
     suspend fun setAuctionAuthenticated(ok: Boolean) {

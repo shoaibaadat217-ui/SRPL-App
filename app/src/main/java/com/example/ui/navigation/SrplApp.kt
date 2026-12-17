@@ -1,17 +1,14 @@
 package com.example.ui.navigation
 
 import android.app.Activity
-import android.widget.Toast
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -29,10 +26,8 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -44,19 +39,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.data.model.AuctionMode
-import com.example.ui.screens.AuctionCaptainScreen
-import com.example.ui.screens.AuctionControlScreen
-import com.example.ui.screens.AuctionHubScreen
-import com.example.ui.screens.AuctionLiveScreen
+import androidx.navigation.toRoute
 import com.example.ui.screens.FixturesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LeagueInfoScreen
+import com.example.ui.screens.MatchCenterScreen
 import com.example.ui.screens.TeamsScreen
 import com.example.ui.theme.LocalSrplColors
-import com.example.ui.viewmodel.AuctionViewModel
 import com.example.ui.viewmodel.TournamentViewModel
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -64,8 +54,8 @@ sealed interface SrplRoute {
     @Serializable data object Home : SrplRoute
     @Serializable data object Teams : SrplRoute
     @Serializable data object Fixtures : SrplRoute
-    @Serializable data object Auction : SrplRoute
     @Serializable data object Info : SrplRoute
+    @Serializable data class MatchCenter(val matchIndex: Int) : SrplRoute
 }
 
 private data class NavDestinationItem(
@@ -78,17 +68,15 @@ private data class NavDestinationItem(
 
 private val topLevelDestinations = listOf(
     NavDestinationItem(SrplRoute.Home, "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    NavDestinationItem(SrplRoute.Teams, "Teams", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_teams"),
     NavDestinationItem(SrplRoute.Fixtures, "Fixtures", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_fixtures"),
-    NavDestinationItem(SrplRoute.Auction, "Auction", Icons.Filled.Gavel, Icons.Outlined.Gavel, "nav_auction"),
+    NavDestinationItem(SrplRoute.Teams, "Teams", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_teams"),
     NavDestinationItem(SrplRoute.Info, "Info", Icons.Filled.Info, Icons.Outlined.Info, "nav_info")
 )
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
 fun SrplApp(
-    tournamentViewModel: TournamentViewModel = viewModel(),
-    auctionViewModel: AuctionViewModel = viewModel()
+    tournamentViewModel: TournamentViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -97,20 +85,11 @@ fun SrplApp(
         windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
 
     val tournamentState by tournamentViewModel.uiState.collectAsStateWithLifecycle()
-    val auctionState by auctionViewModel.uiState.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) {
-        auctionViewModel.toastEvents.collectLatest { message ->
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
-    }
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-    val isInProjectorScreen =
-        currentDestination?.hasRoute<SrplRoute.Auction>() == true &&
-            auctionState.mode == AuctionMode.SCREEN
+    val isMatchCenter = currentDestination?.hasRoute<SrplRoute.MatchCenter>() == true
 
     val ext = LocalSrplColors.current
 
@@ -127,7 +106,7 @@ fun SrplApp(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (!useNavRail && !isInProjectorScreen) {
+            if (!useNavRail && !isMatchCenter) {
                 NavigationBar(
                     containerColor = ext.bgDeep,
                     contentColor = ext.lavender
@@ -159,7 +138,7 @@ fun SrplApp(
         }
     ) { innerPadding ->
         Row(modifier = Modifier.fillMaxSize()) {
-            if (useNavRail && !isInProjectorScreen) {
+            if (useNavRail && !isMatchCenter) {
                 NavigationRail(
                     containerColor = ext.bgDeep,
                     contentColor = ext.lavender
@@ -198,7 +177,16 @@ fun SrplApp(
                     HomeScreen(
                         uiState = tournamentState,
                         onNavigateToFixtures = { navigateTopLevel(SrplRoute.Fixtures) },
-                        onNavigateToAuction = { navigateTopLevel(SrplRoute.Auction) },
+                        contentPadding = innerPadding
+                    )
+                }
+                composable<SrplRoute.Fixtures> {
+                    FixturesScreen(
+                        uiState = tournamentState,
+                        onRefresh = tournamentViewModel::refreshNow,
+                        onOpenMatchCenter = { idx ->
+                            navController.navigate(SrplRoute.MatchCenter(idx))
+                        },
                         contentPadding = innerPadding
                     )
                 }
@@ -209,48 +197,17 @@ fun SrplApp(
                         contentPadding = innerPadding
                     )
                 }
-                composable<SrplRoute.Fixtures> {
-                    FixturesScreen(
-                        uiState = tournamentState,
-                        onRefresh = tournamentViewModel::refreshNow,
-                        contentPadding = innerPadding
-                    )
-                }
-                composable<SrplRoute.Auction> {
-                    when (auctionState.mode) {
-                        AuctionMode.HUB -> AuctionHubScreen(
-                            uiState = auctionState,
-                            onSelectMode = auctionViewModel::setMode,
-                            contentPadding = innerPadding
-                        )
-                        AuctionMode.CONTROL -> AuctionControlScreen(
-                            uiState = auctionState,
-                            viewModel = auctionViewModel,
-                            repository = auctionViewModel.repository,
-                            onBackToHub = { auctionViewModel.setMode(AuctionMode.HUB) },
-                            onOpenScreen = { auctionViewModel.setMode(AuctionMode.SCREEN) },
-                            contentPadding = innerPadding
-                        )
-                        AuctionMode.SCREEN -> AuctionLiveScreen(
-                            uiState = auctionState,
-                            repository = auctionViewModel.repository,
-                            onBack = {
-                                auctionViewModel.setMode(
-                                    if (auctionState.isAuthenticated) AuctionMode.CONTROL else AuctionMode.HUB
-                                )
-                            }
-                        )
-                        AuctionMode.CAPTAIN -> AuctionCaptainScreen(
-                            uiState = auctionState,
-                            repository = auctionViewModel.repository,
-                            onSelectTeam = auctionViewModel::selectCaptainTeam,
-                            onBack = { auctionViewModel.setMode(AuctionMode.HUB) },
-                            contentPadding = innerPadding
-                        )
-                    }
-                }
                 composable<SrplRoute.Info> {
                     LeagueInfoScreen(contentPadding = innerPadding)
+                }
+                composable<SrplRoute.MatchCenter> { entry ->
+                    val args = entry.toRoute<SrplRoute.MatchCenter>()
+                    MatchCenterScreen(
+                        matchIndex = args.matchIndex,
+                        uiState = tournamentState,
+                        viewModel = tournamentViewModel,
+                        onBack = { navController.popBackStack() }
+                    )
                 }
             }
         }

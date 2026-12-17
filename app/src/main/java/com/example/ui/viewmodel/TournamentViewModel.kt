@@ -3,14 +3,22 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.BallEvent
+import com.example.data.model.DismissalType
+import com.example.data.model.ExtraType
 import com.example.data.model.FixtureMatch
+import com.example.data.model.InningsSetup
+import com.example.data.model.MatchPhase
+import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.PointsRow
 import com.example.data.model.StoryLanguage
 import com.example.data.model.TeamInfo
+import com.example.data.model.TossDecision
 import com.example.data.model.sameTeam
 import com.example.data.model.shortTeamName
 import com.example.data.repository.SrplRepository
 import com.example.data.seed.SrplSeedData
+import com.example.util.CricketScorerEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +37,7 @@ data class CountdownState(
 data class TournamentUiState(
     val teams: List<TeamInfo> = SrplSeedData.defaultTeams,
     val matches: List<FixtureMatch> = SrplSeedData.defaultMatches,
+    val scoredMatches: Map<String, MatchScorecardRecord> = emptyMap(),
     val pointsTable: List<PointsRow> = emptyList(),
     val countdown: CountdownState = CountdownState(),
     val storyLanguage: StoryLanguage = StoryLanguage.ENGLISH,
@@ -50,25 +59,35 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
     val uiState: StateFlow<TournamentUiState> = combine(
         _teams,
         _matches,
+        repository.scoredMatchesFlow,
         _countdown,
-        repository.storyLanguageFlow,
-        combine(_isRefreshing, _lastSyncedMs, _usingFallback) { r, ts, fb -> Triple(r, ts, fb) }
-    ) { teams, matches, countdown, lang, status ->
+        combine(
+            repository.storyLanguageFlow,
+            _isRefreshing,
+            _lastSyncedMs,
+            _usingFallback
+        ) { lang, ref, ts, fb -> Quad(lang, ref, ts, fb) }
+    ) { teams, matches, scored, countdown, meta ->
         TournamentUiState(
             teams = teams,
             matches = matches,
-            pointsTable = calculatePointsTable(teams, matches),
+            scoredMatches = scored,
+            pointsTable = calculatePointsTable(teams, matches, scored),
             countdown = countdown,
-            storyLanguage = lang,
-            isRefreshing = status.first,
-            lastSyncedMs = status.second,
-            usingFallbackData = status.third
+            storyLanguage = meta.first,
+            isRefreshing = meta.second,
+            lastSyncedMs = meta.third,
+            usingFallbackData = meta.fourth
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TournamentUiState(
-            pointsTable = calculatePointsTable(SrplSeedData.defaultTeams, SrplSeedData.defaultMatches),
+            pointsTable = calculatePointsTable(
+                SrplSeedData.defaultTeams,
+                SrplSeedData.defaultMatches,
+                emptyMap()
+            ),
             countdown = computeCountdown()
         )
     )
@@ -87,6 +106,288 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
     fun setStoryLanguage(lang: StoryLanguage) {
         viewModelScope.launch {
             repository.setStoryLanguage(lang)
+        }
+    }
+
+    fun matchIdFor(index: Int): String = "match_$index"
+
+    fun startMatch(
+        matchId: String,
+        teamA: String,
+        teamB: String,
+        tossWinner: String,
+        tossDecision: TossDecision,
+        openingStriker: String,
+        openingNonStriker: String,
+        openingBowler: String,
+        maxOvers: Int = 4
+    ) {
+        val battingFirst = if (tossDecision == TossDecision.BAT) tossWinner else {
+            if (sameTeam(tossWinner, teamA)) teamB else teamA
+        }
+        val bowlingFirst = if (sameTeam(battingFirst, teamA)) teamB else teamA
+
+        val record = MatchScorecardRecord(
+            matchId = matchId,
+            teamAOverride = teamA,
+            teamBOverride = teamB,
+            maxOvers = maxOvers,
+            tossWinner = tossWinner,
+            tossDecision = tossDecision,
+            phase = MatchPhase.INNINGS_1,
+            innings1 = InningsSetup(
+                battingTeam = battingFirst,
+                bowlingTeam = bowlingFirst,
+                openingStriker = openingStriker,
+                openingNonStriker = openingNonStriker,
+                openingBowler = openingBowler
+            ),
+            updatedAtMs = System.currentTimeMillis()
+        )
+        saveMatchRecord(matchId, record)
+    }
+
+    fun startSecondInnings(
+        matchId: String,
+        openingStriker: String,
+        openingNonStriker: String,
+        openingBowler: String
+    ) {
+        val existing = uiState.value.scoredMatches[matchId] ?: return
+        val inn1 = existing.innings1 ?: return
+        val updated = existing.copy(
+            phase = MatchPhase.INNINGS_2,
+            innings2 = InningsSetup(
+                battingTeam = inn1.bowlingTeam,
+                bowlingTeam = inn1.battingTeam,
+                openingStriker = openingStriker,
+                openingNonStriker = openingNonStriker,
+                openingBowler = openingBowler
+            ),
+            updatedAtMs = System.currentTimeMillis()
+        )
+        saveMatchRecord(matchId, updated)
+    }
+
+    fun recordBall(
+        matchId: String,
+        runsOffBat: Int = 0,
+        extraType: ExtraType = ExtraType.NONE,
+        extraRuns: Int = 0,
+        isWicket: Boolean = false,
+        dismissalType: DismissalType? = null,
+        outBatter: String? = null,
+        fielder: String = "",
+        nextBatter: String? = null
+    ) {
+        val existing = uiState.value.scoredMatches[matchId] ?: return
+        val isInn1 = existing.phase == MatchPhase.INNINGS_1
+        val isInn2 = existing.phase == MatchPhase.INNINGS_2
+        if (!isInn1 && !isInn2) return
+
+        val setup = if (isInn1) existing.innings1 ?: return else existing.innings2 ?: return
+        val target = if (isInn2) {
+            existing.innings1?.let { CricketScorerEngine.computeInnings(it, existing.maxOvers).totalRuns + 1 }
+        } else null
+
+        val preSummary = CricketScorerEngine.computeInnings(setup, existing.maxOvers, target)
+        if (preSummary.isComplete || preSummary.needsNewBowler) return
+
+        val ball = BallEvent(
+            striker = preSummary.currentStriker,
+            nonStriker = preSummary.currentNonStriker,
+            bowler = preSummary.currentBowler,
+            runsOffBat = runsOffBat,
+            extraType = extraType,
+            extraRuns = extraRuns,
+            isWicket = isWicket,
+            dismissalType = dismissalType,
+            outBatter = outBatter,
+            fielder = fielder,
+            nextBatter = nextBatter
+        )
+        val updatedSetup = setup.copy(
+            balls = setup.balls + ball,
+            pendingBowlerOverride = null,
+            manualStrikeSwaps = 0
+        )
+        val postSummary = CricketScorerEngine.computeInnings(updatedSetup, existing.maxOvers, target)
+
+        val updatedRecord = if (isInn1) {
+            val nextPhase = if (postSummary.isComplete) MatchPhase.INNINGS_BREAK else MatchPhase.INNINGS_1
+            existing.copy(
+                phase = nextPhase,
+                innings1 = updatedSetup,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        } else {
+            val draft = existing.copy(innings2 = updatedSetup)
+            if (postSummary.isComplete) {
+                val (winner, resText) = CricketScorerEngine.evaluateResult(draft)
+                draft.copy(
+                    phase = MatchPhase.COMPLETED,
+                    winnerTeam = winner,
+                    resultSummary = resText,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            } else {
+                draft.copy(
+                    phase = MatchPhase.INNINGS_2,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            }
+        }
+        saveMatchRecord(matchId, updatedRecord)
+    }
+
+    fun undoLastBall(matchId: String) {
+        val existing = uiState.value.scoredMatches[matchId] ?: return
+        when (existing.phase) {
+            MatchPhase.INNINGS_1, MatchPhase.INNINGS_BREAK -> {
+                val inn1 = existing.innings1 ?: return
+                if (inn1.balls.isEmpty()) return
+                val updated = existing.copy(
+                    phase = MatchPhase.INNINGS_1,
+                    innings1 = inn1.copy(
+                        balls = inn1.balls.dropLast(1),
+                        pendingBowlerOverride = null,
+                        manualStrikeSwaps = 0
+                    ),
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                saveMatchRecord(matchId, updated)
+            }
+            MatchPhase.INNINGS_2, MatchPhase.COMPLETED -> {
+                val inn2 = existing.innings2 ?: return
+                if (inn2.balls.isEmpty()) {
+                    val updated = existing.copy(
+                        phase = MatchPhase.INNINGS_BREAK,
+                        innings2 = null,
+                        winnerTeam = "",
+                        resultSummary = "",
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                    saveMatchRecord(matchId, updated)
+                    return
+                }
+                val updated = existing.copy(
+                    phase = MatchPhase.INNINGS_2,
+                    innings2 = inn2.copy(
+                        balls = inn2.balls.dropLast(1),
+                        pendingBowlerOverride = null,
+                        manualStrikeSwaps = 0
+                    ),
+                    winnerTeam = "",
+                    resultSummary = "",
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                saveMatchRecord(matchId, updated)
+            }
+            MatchPhase.NOT_STARTED -> Unit
+        }
+    }
+
+    fun swapStrike(matchId: String) {
+        val existing = uiState.value.scoredMatches[matchId] ?: return
+        when (existing.phase) {
+            MatchPhase.INNINGS_1 -> {
+                val inn1 = existing.innings1 ?: return
+                saveMatchRecord(
+                    matchId,
+                    existing.copy(
+                        innings1 = inn1.copy(manualStrikeSwaps = inn1.manualStrikeSwaps + 1),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            MatchPhase.INNINGS_2 -> {
+                val inn2 = existing.innings2 ?: return
+                saveMatchRecord(
+                    matchId,
+                    existing.copy(
+                        innings2 = inn2.copy(manualStrikeSwaps = inn2.manualStrikeSwaps + 1),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    fun selectNewBowler(matchId: String, bowlerName: String) {
+        val existing = uiState.value.scoredMatches[matchId] ?: return
+        when (existing.phase) {
+            MatchPhase.INNINGS_1 -> {
+                val inn1 = existing.innings1 ?: return
+                saveMatchRecord(
+                    matchId,
+                    existing.copy(
+                        innings1 = inn1.copy(pendingBowlerOverride = bowlerName),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            MatchPhase.INNINGS_2 -> {
+                val inn2 = existing.innings2 ?: return
+                saveMatchRecord(
+                    matchId,
+                    existing.copy(
+                        innings2 = inn2.copy(pendingBowlerOverride = bowlerName),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    fun endInningsEarly(matchId: String) {
+        val existing = uiState.value.scoredMatches[matchId] ?: return
+        when (existing.phase) {
+            MatchPhase.INNINGS_1 -> {
+                saveMatchRecord(
+                    matchId,
+                    existing.copy(
+                        phase = MatchPhase.INNINGS_BREAK,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            MatchPhase.INNINGS_2 -> {
+                val (winner, resText) = CricketScorerEngine.evaluateResult(existing)
+                saveMatchRecord(
+                    matchId,
+                    existing.copy(
+                        phase = MatchPhase.COMPLETED,
+                        winnerTeam = winner,
+                        resultSummary = resText,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    fun setManOfTheMatch(matchId: String, playerName: String) {
+        val existing = uiState.value.scoredMatches[matchId] ?: return
+        saveMatchRecord(
+            matchId,
+            existing.copy(manOfTheMatch = playerName, updatedAtMs = System.currentTimeMillis())
+        )
+    }
+
+    fun resetMatchScorecard(matchId: String) {
+        viewModelScope.launch {
+            val next = uiState.value.scoredMatches - matchId
+            repository.saveScoredMatches(next)
+        }
+    }
+
+    private fun saveMatchRecord(matchId: String, record: MatchScorecardRecord) {
+        viewModelScope.launch {
+            val next = uiState.value.scoredMatches + (matchId to record)
+            repository.saveScoredMatches(next)
         }
     }
 
@@ -138,21 +439,83 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun calculatePointsTable(
         teams: List<TeamInfo>,
-        matches: List<FixtureMatch>
+        matches: List<FixtureMatch>,
+        scoredMatches: Map<String, MatchScorecardRecord>
     ): List<PointsRow> {
-        return teams.map { team ->
-            val played = matches.filter { m ->
-                m.group == "L" && m.winner.isNotBlank() &&
-                    (sameTeam(m.teamA, team.name) || sameTeam(m.teamB, team.name))
+        val runsScored = mutableMapOf<String, Int>()
+        val ballsFaced = mutableMapOf<String, Int>()
+        val runsConceded = mutableMapOf<String, Int>()
+        val ballsBowled = mutableMapOf<String, Int>()
+        val playedCount = mutableMapOf<String, Int>()
+        val winCount = mutableMapOf<String, Int>()
+
+        fun keyOf(name: String) = shortTeamName(name).lowercase()
+
+        matches.forEachIndexed { idx, match ->
+            if (match.group != "L") return@forEachIndexed
+            val local = scoredMatches["match_$idx"]
+            if (local != null && local.phase == MatchPhase.COMPLETED &&
+                local.innings1 != null && local.innings2 != null
+            ) {
+                val s1 = CricketScorerEngine.computeInnings(local.innings1, local.maxOvers)
+                val s2 = CricketScorerEngine.computeInnings(local.innings2, local.maxOvers, s1.totalRuns + 1)
+
+                val k1 = keyOf(s1.battingTeam)
+                val k2 = keyOf(s2.battingTeam)
+
+                playedCount[k1] = (playedCount[k1] ?: 0) + 1
+                playedCount[k2] = (playedCount[k2] ?: 0) + 1
+
+                if (local.winnerTeam.isNotBlank()) {
+                    val wk = keyOf(local.winnerTeam)
+                    winCount[wk] = (winCount[wk] ?: 0) + 1
+                }
+
+                // In cricket NRR, all-out innings uses full quota of balls (maxOvers * 6)
+                val b1 = if (s1.wickets >= 10) local.maxOvers * 6 else s1.legalBalls
+                val b2 = if (s2.wickets >= 10) local.maxOvers * 6 else s2.legalBalls
+
+                runsScored[k1] = (runsScored[k1] ?: 0) + s1.totalRuns
+                ballsFaced[k1] = (ballsFaced[k1] ?: 0) + b1
+                runsConceded[k1] = (runsConceded[k1] ?: 0) + s2.totalRuns
+                ballsBowled[k1] = (ballsBowled[k1] ?: 0) + b2
+
+                runsScored[k2] = (runsScored[k2] ?: 0) + s2.totalRuns
+                ballsFaced[k2] = (ballsFaced[k2] ?: 0) + b2
+                runsConceded[k2] = (runsConceded[k2] ?: 0) + s1.totalRuns
+                ballsBowled[k2] = (ballsBowled[k2] ?: 0) + b1
+            } else if (match.winner.isNotBlank()) {
+                val ka = keyOf(match.teamA)
+                val kb = keyOf(match.teamB)
+                val kw = keyOf(match.winner)
+                playedCount[ka] = (playedCount[ka] ?: 0) + 1
+                playedCount[kb] = (playedCount[kb] ?: 0) + 1
+                winCount[kw] = (winCount[kw] ?: 0) + 1
             }
-            val won = played.count { sameTeam(it.winner, team.name) }
+        }
+
+        return teams.map { team ->
+            val k = keyOf(team.name)
+            val p = playedCount[k] ?: 0
+            val w = winCount[k] ?: 0
+            val bf = ballsFaced[k] ?: 0
+            val bb = ballsBowled[k] ?: 0
+            val forRate = if (bf > 0) ((runsScored[k] ?: 0) * 6.0) / bf else 0.0
+            val againstRate = if (bb > 0) ((runsConceded[k] ?: 0) * 6.0) / bb else 0.0
             PointsRow(
                 teamName = shortTeamName(team.name),
-                played = played.size,
-                won = won,
-                lost = played.size - won,
-                points = won * 2
+                played = p,
+                won = w,
+                lost = p - w,
+                points = w * 2,
+                nrr = if (bf > 0 && bb > 0) forRate - againstRate else 0.0
             )
-        }.sortedWith(compareByDescending<PointsRow> { it.points }.thenByDescending { it.won })
+        }.sortedWith(
+            compareByDescending<PointsRow> { it.points }
+                .thenByDescending { it.won }
+                .thenByDescending { it.nrr }
+        )
     }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 }

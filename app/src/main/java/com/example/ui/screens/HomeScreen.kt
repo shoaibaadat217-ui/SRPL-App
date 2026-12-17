@@ -75,7 +75,6 @@ import com.example.ui.viewmodel.TournamentUiState
 fun HomeScreen(
     uiState: TournamentUiState,
     onNavigateToFixtures: () -> Unit,
-    onNavigateToAuction: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {
@@ -96,8 +95,7 @@ fun HomeScreen(
                 onRegisterClick = {
                     openExternalUrl(context, SrplSeedData.FORM_LINK, "Browser not found")
                 },
-                onFixturesClick = onNavigateToFixtures,
-                onAuctionClick = onNavigateToAuction
+                onFixturesClick = onNavigateToFixtures
             )
         }
 
@@ -174,8 +172,7 @@ fun HomeScreen(
 private fun HeroBanner(
     countdown: CountdownState,
     onRegisterClick: () -> Unit,
-    onFixturesClick: () -> Unit,
-    onAuctionClick: () -> Unit
+    onFixturesClick: () -> Unit
 ) {
     val ext = LocalSrplColors.current
     val infiniteTransition = rememberInfiniteTransition(label = "logo_float")
@@ -315,11 +312,6 @@ private fun HeroBanner(
                     text = stringResource(R.string.fixtures_cta),
                     onClick = onFixturesClick,
                     modifier = Modifier.testTag("hero_fixtures_button")
-                )
-                GoldOutlinedButton(
-                    text = stringResource(R.string.auction_cta),
-                    onClick = onAuctionClick,
-                    modifier = Modifier.testTag("hero_auction_button")
                 )
             }
         }

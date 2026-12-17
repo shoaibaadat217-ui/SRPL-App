@@ -5,8 +5,7 @@
     <string name="tagline">New Captains, New Rules, New Generation</string>
     <string name="event_schedule">24 December 2026  •  10:00 PM – 4:00 AM</string>
     <string name="register_cta">Register Karo</string>
-    <string name="fixtures_cta">Fixtures Dekho</string>
-    <string name="auction_cta">Live Auction</string>
+    <string name="fixtures_cta">Fixtures &amp; Scorecard</string>
     <string name="upi_payee">Mazhar Patel</string>
     <string name="upi_id">mazharp1999-1@okicici</string>
     <string name="turf_location">PR Turf &amp; Sports, Sakinaka</string>

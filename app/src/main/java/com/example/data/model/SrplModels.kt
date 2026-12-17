@@ -38,7 +38,8 @@ data class PointsRow(
     val played: Int,
     val won: Int,
     val lost: Int,
-    val points: Int
+    val points: Int,
+    val nrr: Double = 0.0
 )
 
 enum class StoryLanguage(val code: String, val label: String) {

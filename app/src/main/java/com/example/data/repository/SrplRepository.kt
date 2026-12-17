@@ -5,6 +5,7 @@ import com.example.data.local.SrplPreferences
 import com.example.data.model.AuctionPlayer
 import com.example.data.model.AuctionState
 import com.example.data.model.FixtureMatch
+import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.StoryLanguage
 import com.example.data.model.TeamInfo
 import com.example.data.remote.SrplNetworkClient
@@ -37,11 +38,13 @@ class SrplRepository(
     }
 
     val storyLanguageFlow: Flow<StoryLanguage> = prefs.storyLanguageFlow
+    val scoredMatchesFlow: Flow<Map<String, MatchScorecardRecord>> = prefs.scoredMatchesFlow
     val isAuctionAuthenticatedFlow: Flow<Boolean> = prefs.isAuctionAuthenticatedFlow
     val livePasswordFlow: Flow<String> = prefs.livePasswordFlow
     val selectedCaptainTeamFlow: Flow<String> = prefs.selectedCaptainTeamFlow
 
     suspend fun setStoryLanguage(lang: StoryLanguage) = prefs.setStoryLanguage(lang)
+    suspend fun saveScoredMatches(records: Map<String, MatchScorecardRecord>) = prefs.saveScoredMatches(records)
     suspend fun setAuctionAuthenticated(ok: Boolean) = prefs.setAuctionAuthenticated(ok)
     suspend fun setLivePassword(pass: String) = prefs.setLivePassword(pass)
     suspend fun setSelectedCaptainTeam(teamShortName: String) = prefs.setSelectedCaptainTeam(teamShortName)

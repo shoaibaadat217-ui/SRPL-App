@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +19,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Scoreboard
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,25 +53,47 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.FixtureMatch
+import com.example.data.model.MatchPhase
+import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.PointsRow
+import com.example.data.model.sameTeam
 import com.example.data.model.shortTeamName
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TeamLogoImage
 import com.example.ui.theme.LocalSrplColors
 import com.example.ui.viewmodel.TournamentUiState
+import com.example.util.CricketScorerEngine
 import com.example.util.SrplFormatters
+import java.util.Locale
+
+private data class IndexedFixture(
+    val index: Int,
+    val match: FixtureMatch
+)
 
 @Composable
 fun FixturesScreen(
     uiState: TournamentUiState,
     onRefresh: () -> Unit,
+    onOpenMatchCenter: (Int) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalSrplColors.current
     var subTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Fixtures, 1 = Points Table
+    var filterMode by rememberSaveable { mutableIntStateOf(0) } // 0=All, 1=League, 2=Playoffs, 3=Live/Scored
 
-    val timeSlots = uiState.matches.groupBy { it.time }.entries.toList()
+    val indexedMatches = uiState.matches.mapIndexed { idx, m -> IndexedFixture(idx, m) }
+    val filteredMatches = indexedMatches.filter { item ->
+        val rec = uiState.scoredMatches["match_${item.index}"]
+        when (filterMode) {
+            1 -> item.match.group == "L"
+            2 -> item.match.group == "PO"
+            3 -> rec != null && rec.phase != MatchPhase.NOT_STARTED
+            else -> true
+        }
+    }
+    val timeSlots = filteredMatches.groupBy { it.match.time }.entries.toList()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -94,7 +124,7 @@ fun FixturesScreen(
                         ),
                         modifier = Modifier.testTag("tab_fixtures")
                     ) {
-                        Text("Fixtures", fontWeight = FontWeight.Bold)
+                        Text("Fixtures & Scoring", fontWeight = FontWeight.Bold)
                     }
                     SegmentedButton(
                         selected = subTab == 1,
@@ -142,7 +172,7 @@ fun FixturesScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Format: League me 6 teams, sab ek-ek baar khelengi (15 match, 2 turf par saath me, har match 30 minute). Top 4 teams Playoffs (4 match, sirf Turf A) me jayengi: Qualifier 1, Eliminator, Qualifier 2 aur Grand Final. Total 19 match.",
+                        text = "Kisi bhi match par tap karke CricHeroes-style Live Scoring aur Scorecard banao (4 over/innings, max 1 over/bowler).",
                         style = MaterialTheme.typography.labelMedium,
                         color = ext.lavender
                     )
@@ -154,15 +184,76 @@ fun FixturesScreen(
                             color = ext.okMint
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val filters = listOf("All (${indexedMatches.size})", "League", "Playoffs", "Live / Scored")
+                        filters.forEachIndexed { idx, label ->
+                            FilterChip(
+                                selected = filterMode == idx,
+                                onClick = { filterMode = idx },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ext.gold,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                    containerColor = ext.cardElevated,
+                                    labelColor = ext.lavender
+                                )
+                            )
+                        }
+                    }
                 }
             }
 
-            items(timeSlots, key = { it.key }) { (time, slotMatches) ->
-                TimeSlotCard(
-                    time = time,
-                    matches = slotMatches,
-                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
-                )
+            if (timeSlots.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+                        border = BorderStroke(1.dp, ext.borderPurple)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Scoreboard,
+                                contentDescription = null,
+                                tint = ext.gold,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Abhi koi match live/scored nahi hai",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "All tab me jakar kisi bhi fixture par tap karo aur live scoring shuru karo.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.lavender,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(timeSlots, key = { "${filterMode}_${it.key}" }) { (time, slotMatches) ->
+                    TimeSlotCard(
+                        time = time,
+                        matches = slotMatches,
+                        scoredMatches = uiState.scoredMatches,
+                        onOpenMatchCenter = onOpenMatchCenter,
+                        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                    )
+                }
             }
         } else {
             item {
@@ -197,7 +288,7 @@ fun FixturesScreen(
                     PointsTableCard(rows = uiState.pointsTable)
 
                     Text(
-                        text = "Jeet = 2 points. Top 4 teams (gold bar) Playoffs me jayengi. Table league match ke result se khud ban jata hai.",
+                        text = "Jeet = 2 points. Top 4 teams (gold bar) Playoffs me jayengi. Scorecard complete hote hi Points Table aur NRR khud update ho jata hai.",
                         style = MaterialTheme.typography.labelMedium,
                         color = ext.lavender
                     )
@@ -210,7 +301,9 @@ fun FixturesScreen(
 @Composable
 private fun TimeSlotCard(
     time: String,
-    matches: List<FixtureMatch>,
+    matches: List<IndexedFixture>,
+    scoredMatches: Map<String, MatchScorecardRecord>,
+    onOpenMatchCenter: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalSrplColors.current
@@ -229,14 +322,81 @@ private fun TimeSlotCard(
             )
             Spacer(modifier = Modifier.height(8.dp))
 
-            matches.forEachIndexed { idx, match ->
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (match.label.isNotBlank()) {
+            matches.forEachIndexed { idx, item ->
+                val match = item.match
+                val record = scoredMatches["match_${item.index}"]
+                val displayTeamA = record?.teamAOverride?.takeIf { it.isNotBlank() } ?: match.teamA
+                val displayTeamB = record?.teamBOverride?.takeIf { it.isNotBlank() } ?: match.teamB
+
+                val s1 = record?.innings1?.let { CricketScorerEngine.computeInnings(it, record.maxOvers) }
+                val s2 = record?.innings2?.let {
+                    CricketScorerEngine.computeInnings(it, record.maxOvers, (s1?.totalRuns ?: 0) + 1)
+                }
+
+                val scoreA = when {
+                    s1 != null && sameTeam(s1.battingTeam, displayTeamA) -> CricketScorerEngine.formatScoreShort(s1)
+                    s2 != null && sameTeam(s2.battingTeam, displayTeamA) -> CricketScorerEngine.formatScoreShort(s2)
+                    else -> ""
+                }
+                val scoreB = when {
+                    s1 != null && sameTeam(s1.battingTeam, displayTeamB) -> CricketScorerEngine.formatScoreShort(s1)
+                    s2 != null && sameTeam(s2.battingTeam, displayTeamB) -> CricketScorerEngine.formatScoreShort(s2)
+                    else -> ""
+                }
+
+                val statusLabel: String
+                val statusColor: Color
+                when {
+                    record?.phase == MatchPhase.COMPLETED -> {
+                        statusLabel = "COMPLETED"
+                        statusColor = ext.okMint
+                    }
+                    record != null && record.phase != MatchPhase.NOT_STARTED -> {
+                        statusLabel = "● LIVE"
+                        statusColor = ext.badRed
+                    }
+                    match.winner.isNotBlank() -> {
+                        statusLabel = "RESULT"
+                        statusColor = ext.okMint
+                    }
+                    else -> {
+                        statusLabel = "UPCOMING"
+                        statusColor = ext.lavender
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(ext.cardInner.copy(alpha = 0.7f))
+                        .clickable { onOpenMatchCenter(item.index) }
+                        .padding(10.dp)
+                        .testTag("fixture_card_${item.index}"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = match.label,
+                            text = match.label.ifBlank { "Match ${item.index + 1}" },
                             style = MaterialTheme.typography.labelMedium,
                             color = ext.lavender
                         )
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = statusColor.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = statusColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
                     }
 
                     Row(
@@ -244,61 +404,122 @@ private fun TimeSlotCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.End
+                            horizontalAlignment = Alignment.End
                         ) {
-                            Text(
-                                text = shortTeamName(match.teamA),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                textAlign = TextAlign.End
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            TeamLogoImage(teamName = match.teamA, size = 26.dp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = shortTeamName(displayTeamA),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    textAlign = TextAlign.End
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                TeamLogoImage(teamName = displayTeamA, size = 26.dp)
+                            }
+                            if (scoreA.isNotBlank()) {
+                                Text(
+                                    text = scoreA,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ext.gold
+                                )
+                            }
                         }
 
                         Text(
                             text = " vs ",
                             style = MaterialTheme.typography.labelMedium,
                             color = ext.lavender.copy(alpha = 0.75f),
-                            modifier = Modifier.padding(horizontal = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp)
                         )
 
-                        Row(
+                        Column(
                             modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Start
+                            horizontalAlignment = Alignment.Start
                         ) {
-                            TeamLogoImage(teamName = match.teamB, size = 26.dp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = shortTeamName(match.teamB),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TeamLogoImage(teamName = displayTeamB, size = 26.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = shortTeamName(displayTeamB),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                            if (scoreB.isNotBlank()) {
+                                Text(
+                                    text = scoreB,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ext.gold
+                                )
+                            }
                         }
                     }
 
-                    if (match.winner.isNotBlank()) {
-                        val scorePart = if (match.score.isNotBlank()) " (${match.score})" else ""
+                    val resultText = when {
+                        record != null && record.resultSummary.isNotBlank() -> "🏆 ${record.resultSummary}"
+                        match.winner.isNotBlank() -> {
+                            val sc = if (match.score.isNotBlank()) " (${match.score})" else ""
+                            "✅ ${shortTeamName(match.winner)} jeeti$sc"
+                        }
+                        else -> ""
+                    }
+                    if (resultText.isNotBlank()) {
                         Text(
-                            text = "✅ ${shortTeamName(match.winner)} jeeti$scorePart",
+                            text = resultText,
                             style = MaterialTheme.typography.labelLarge,
                             color = ext.winGreen,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = ext.gold.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.65f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (record == null || record.phase == MatchPhase.NOT_STARTED) {
+                                        Icons.Default.PlayArrow
+                                    } else {
+                                        Icons.Default.Scoreboard
+                                    },
+                                    contentDescription = null,
+                                    tint = ext.gold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        record == null || record.phase == MatchPhase.NOT_STARTED -> "Score Live"
+                                        record.phase == MatchPhase.COMPLETED -> "View Scorecard"
+                                        else -> "Resume Scoring"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ext.gold
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (idx < matches.lastIndex) {
                     HorizontalDivider(
                         color = ext.borderPurple.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(vertical = 10.dp)
+                        modifier = Modifier.padding(vertical = 8.dp)
                     )
                 }
             }
@@ -315,24 +536,24 @@ private fun PointsTableCard(rows: List<PointsRow>) {
         border = BorderStroke(1.dp, ext.borderPurple)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(ext.borderPurple)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Team",
                     style = MaterialTheme.typography.labelLarge,
                     color = ext.gold,
-                    modifier = Modifier.weight(1.8f)
+                    modifier = Modifier.weight(1.7f)
                 )
-                TableHeaderCell("M", Modifier.weight(0.5f))
-                TableHeaderCell("W", Modifier.weight(0.5f))
-                TableHeaderCell("L", Modifier.weight(0.5f))
-                TableHeaderCell("Pts", Modifier.weight(0.6f))
+                TableHeaderCell("M", Modifier.weight(0.45f))
+                TableHeaderCell("W", Modifier.weight(0.45f))
+                TableHeaderCell("L", Modifier.weight(0.45f))
+                TableHeaderCell("NRR", Modifier.weight(0.75f))
+                TableHeaderCell("Pts", Modifier.weight(0.55f))
             }
 
             rows.forEachIndexed { index, row ->
@@ -353,15 +574,15 @@ private fun PointsTableCard(rows: List<PointsRow>) {
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            modifier = Modifier.weight(1.8f),
+                            modifier = Modifier.weight(1.7f),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TeamLogoImage(teamName = row.teamName, size = 24.dp)
-                            Spacer(modifier = Modifier.width(8.dp))
+                            TeamLogoImage(teamName = row.teamName, size = 22.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = row.teamName,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -369,16 +590,24 @@ private fun PointsTableCard(rows: List<PointsRow>) {
                                 color = Color.White
                             )
                         }
-                        TableValueCell(row.played.toString(), Modifier.weight(0.5f))
-                        TableValueCell(row.won.toString(), Modifier.weight(0.5f))
-                        TableValueCell(row.lost.toString(), Modifier.weight(0.5f))
+                        TableValueCell(row.played.toString(), Modifier.weight(0.45f))
+                        TableValueCell(row.won.toString(), Modifier.weight(0.45f))
+                        TableValueCell(row.lost.toString(), Modifier.weight(0.45f))
+                        val nrrText = String.format(Locale.US, "%+.2f", row.nrr)
+                        Text(
+                            text = nrrText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (row.nrr >= 0) ext.okMint else ext.lavender,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(0.75f)
+                        )
                         Text(
                             text = row.points.toString(),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = ext.gold,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(0.6f)
+                            modifier = Modifier.weight(0.55f)
                         )
                     }
                 }
