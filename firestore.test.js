@@ -81,17 +81,25 @@ beforeEach(async () => {
   }
 });
 
-test("Public web viewer & signed-in viewer can read scoped srpl_s4 live_matches, but NEVER write or run unfiltered list", async () => {
+test("Public web viewer & signed-in viewer can read scoped srpl_s4 live_matches, check non-existent match docs, and NEVER write or run unfiltered list", async () => {
   const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
     email: "Shoaibaadat217@gmail.com",
     email_verified: true,
   }).firestore();
+  const publicDb = testEnv.unauthenticatedContext().firestore();
+
+  // Empty scoped query and pre-create get() check on non-existent doc must succeed
+  await assertSucceeds(
+    adminDb.collection("live_matches").where("tournamentId", "==", "srpl_s4").get()
+  );
+  await assertSucceeds(adminDb.collection("live_matches").doc("match_0").get());
+  await assertSucceeds(publicDb.collection("live_matches").doc("match_0").get());
+
   await assertSucceeds(
     adminDb.collection("live_matches").doc("match_0").set(validMatchPayload())
   );
 
   // Unauthenticated public Cricbuzz-style web viewer
-  const publicDb = testEnv.unauthenticatedContext().firestore();
   await assertSucceeds(
     publicDb.collection("live_matches").where("tournamentId", "==", "srpl_s4").get()
   );

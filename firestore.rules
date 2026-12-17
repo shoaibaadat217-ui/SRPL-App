@@ -25,13 +25,13 @@ service cloud.firestore {
 
     function isTournamentAdmin() {
       return isSignedIn() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         (
           'email' in request.auth.token &&
           request.auth.token.email is string &&
           request.auth.token.email_verified == true &&
           request.auth.token.email.lower() == 'shoaibaadat217@gmail.com'
-        )
+        ) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
@@ -128,7 +128,7 @@ service cloud.firestore {
     // Public Cricbuzz-style read access scoped to srpl_s4 tournamentId;
     // ALL fixture/scorecard writes are strictly restricted to verified Tournament Admin(s).
     match /live_matches/{matchId} {
-      allow get: if isValidId(matchId) && existing().tournamentId == 'srpl_s4';
+      allow get: if isValidId(matchId) && (resource == null || existing().tournamentId == 'srpl_s4');
       allow list: if existing().tournamentId == 'srpl_s4';
 
       allow create: if isSignedIn() &&
