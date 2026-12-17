@@ -20,6 +20,7 @@ object SrplSeedData {
     const val EVENT_START_EPOCH_MS = 1798129800000L // 2026-12-24T22:00:00+05:30
     const val LIVE_URL =
         "https://script.google.com/macros/s/AKfycbz8QspYp-0Ji5qqBiG_XfjGOTYU1hXzl0YPAtEMyHsbCg08EDOvqGK6I7un6hSm00e4/exec"
+    const val PUBLIC_LIVE_WEB_URL = "https://shoaibaadat217-ui.github.io/SRPL-App/"
     const val AUTH_HASH =
         "87f4457e93315e65c916ca9b089fed40820f49b7cd189db5813d43e276a99fae"
 

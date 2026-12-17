@@ -14,6 +14,7 @@ import com.example.data.model.PointsRow
 import com.example.data.model.StoryLanguage
 import com.example.data.model.TeamInfo
 import com.example.data.model.TossDecision
+import com.example.data.model.TournamentLeaderboardState
 import com.example.data.model.sameTeam
 import com.example.data.model.shortTeamName
 import com.example.data.repository.LiveMatchRepository
@@ -51,6 +52,7 @@ data class TournamentUiState(
     val scoredMatches: Map<String, MatchScorecardRecord> = emptyMap(),
     val cloudSyncState: CloudSyncState = CloudSyncState.Connecting,
     val pointsTable: List<PointsRow> = emptyList(),
+    val leaderboard: TournamentLeaderboardState = TournamentLeaderboardState(),
     val countdown: CountdownState = CountdownState(),
     val storyLanguage: StoryLanguage = StoryLanguage.ENGLISH,
     val isRefreshing: Boolean = false,
@@ -71,8 +73,12 @@ class TournamentViewModel(
     val currentUserEmail: String
 ) : ViewModel() {
 
-    val isTournamentAdmin: Boolean =
+    private val isEmailAdmin: Boolean =
         currentUserEmail.equals(ADMIN_EMAIL, ignoreCase = true)
+    private val _isAdminAllowlisted = MutableStateFlow(false)
+
+    val isTournamentAdmin: Boolean
+        get() = isEmailAdmin || _isAdminAllowlisted.value
 
     private val _teams = MutableStateFlow(SrplSeedData.defaultTeams)
     private val _matches = MutableStateFlow(SrplSeedData.defaultMatches)
@@ -112,8 +118,10 @@ class TournamentViewModel(
             _isRefreshing,
             _lastSyncedMs,
             _usingFallback,
-            _actionError
-        ) { lang, ref, ts, fb, err -> MetaState(lang, ref, ts, fb, err) }
+            combine(_actionError, _isAdminAllowlisted) { err, adminDoc -> err to adminDoc }
+        ) { lang, ref, ts, fb, errAndAdmin ->
+            MetaState(lang, ref, ts, fb, errAndAdmin.first, isEmailAdmin || errAndAdmin.second)
+        }
     ) { teams, matches, livePair, countdown, meta ->
         val scored = livePair.first
         TournamentUiState(
@@ -122,6 +130,7 @@ class TournamentViewModel(
             scoredMatches = scored,
             cloudSyncState = livePair.second,
             pointsTable = calculatePointsTable(teams, matches, scored),
+            leaderboard = CricketScorerEngine.computeTournamentLeaderboard(teams, matches, scored),
             countdown = countdown,
             storyLanguage = meta.lang,
             isRefreshing = meta.isRefreshing,
@@ -130,7 +139,7 @@ class TournamentViewModel(
             currentUserId = currentUserId,
             currentUserName = currentUserName,
             currentUserEmail = currentUserEmail,
-            isTournamentAdmin = isTournamentAdmin,
+            isTournamentAdmin = meta.isAdmin,
             actionError = meta.actionError
         )
     }.stateIn(
@@ -142,24 +151,40 @@ class TournamentViewModel(
                 SrplSeedData.defaultMatches,
                 emptyMap()
             ),
+            leaderboard = CricketScorerEngine.computeTournamentLeaderboard(
+                SrplSeedData.defaultTeams,
+                SrplSeedData.defaultMatches,
+                emptyMap()
+            ),
             countdown = computeCountdown(),
             currentUserId = currentUserId,
             currentUserName = currentUserName,
             currentUserEmail = currentUserEmail,
-            isTournamentAdmin = isTournamentAdmin
+            isTournamentAdmin = isEmailAdmin
         )
     )
 
     init {
         startCountdownTicker()
         startAutoSheetSync()
+        checkAdminDoc()
     }
 
-    fun canEditMatch(record: MatchScorecardRecord?): Boolean {
-        if (record == null || record.phase == MatchPhase.NOT_STARTED || record.scorerId.isBlank()) {
-            return true
+    private fun checkAdminDoc() {
+        if (isEmailAdmin || currentUserId.isBlank()) return
+        viewModelScope.launch {
+            _isAdminAllowlisted.value = liveMatchRepository.isAdminAllowlisted(currentUserId)
         }
-        return record.scorerId == currentUserId || isTournamentAdmin
+    }
+
+    fun canEditMatch(@Suppress("UNUSED_PARAMETER") record: MatchScorecardRecord?): Boolean {
+        return isTournamentAdmin
+    }
+
+    private fun requireAdminAction(): Boolean {
+        if (isTournamentAdmin) return true
+        _actionError.value = "Sirf Tournament Admin scorecard aur fixture edit kar sakte hain."
+        return false
     }
 
     fun clearActionError() {
@@ -449,6 +474,7 @@ class TournamentViewModel(
     }
 
     fun takeOverMatchScoring(matchId: String) {
+        if (!requireAdminAction()) return
         viewModelScope.launch {
             val res = liveMatchRepository.takeOverScoring(
                 matchId = matchId,
@@ -461,6 +487,7 @@ class TournamentViewModel(
     }
 
     fun resetMatchScorecard(matchId: String) {
+        if (!requireAdminAction()) return
         viewModelScope.launch {
             val res = liveMatchRepository.deleteMatchRecord(matchId)
             res.onFailure { err ->
@@ -470,11 +497,12 @@ class TournamentViewModel(
     }
 
     private fun saveMatchRecord(matchId: String, record: MatchScorecardRecord) {
+        if (!requireAdminAction()) return
         viewModelScope.launch {
             val res = liveMatchRepository.saveMatchRecord(
                 matchId = matchId,
                 record = record,
-                scorerDisplayName = currentUserName.ifBlank { currentUserEmail.ifBlank { "SRPL Scorer" } }
+                scorerDisplayName = currentUserName.ifBlank { currentUserEmail.ifBlank { "SRPL Admin" } }
             )
             res.onFailure { err ->
                 _actionError.value = err.message ?: "Live sync write failed"
@@ -612,7 +640,8 @@ class TournamentViewModel(
         val isRefreshing: Boolean,
         val lastSyncedMs: Long,
         val usingFallback: Boolean,
-        val actionError: String?
+        val actionError: String?,
+        val isAdmin: Boolean
     )
 
     companion object {

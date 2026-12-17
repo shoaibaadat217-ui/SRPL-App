@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -37,7 +38,9 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -162,6 +165,27 @@ fun HomeScreen(
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("UPI ID", SrplSeedData.UPI_ID))
                         Toast.makeText(context, "UPI ID copied: ${SrplSeedData.UPI_ID}", Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                PublicLivePortalCard(
+                    onOpenLink = {
+                        openExternalUrl(context, SrplSeedData.PUBLIC_LIVE_WEB_URL, "Browser not found")
+                    },
+                    onCopyLink = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("SRPL Live Link", SrplSeedData.PUBLIC_LIVE_WEB_URL))
+                        Toast.makeText(context, "Public Live Link copied!", Toast.LENGTH_SHORT).show()
+                    },
+                    onShareLink = {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(
+                                Intent.EXTRA_TEXT,
+                                "🏏 SRPL Season 4 Live Score, Scorecard, Points Table & Leaderboard online dekhein:\n${SrplSeedData.PUBLIC_LIVE_WEB_URL}"
+                            )
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Share SRPL Live Link"))
                     }
                 )
 
@@ -461,6 +485,90 @@ private fun UpiQrCard(onCopyUpi: () -> Unit) {
 }
 
 @Composable
+private fun PublicLivePortalCard(
+    onOpenLink: () -> Unit,
+    onCopyLink: () -> Unit,
+    onShareLink: () -> Unit
+) {
+    val ext = LocalSrplColors.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+        border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.6f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Language,
+                    contentDescription = null,
+                    tint = ext.gold,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "PUBLIC LIVE LINK (BROWSER VIEW)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = ext.gold
+                )
+            }
+            Text(
+                text = "Bina app install kiye sab log is link se Cricbuzz-style Live Score, Scorecard, Points Table aur Player Leaderboard browser me dekh sakte hain:",
+                style = MaterialTheme.typography.labelMedium,
+                color = ext.lavender
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = ext.cardInner,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = SrplSeedData.PUBLIC_LIVE_WEB_URL,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.okMint,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onCopyLink, modifier = Modifier.testTag("copy_public_link_button")) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy public link",
+                            tint = ext.gold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GoldOutlinedButton(
+                    text = "Open in Browser",
+                    onClick = onOpenLink,
+                    modifier = Modifier.weight(1f).testTag("open_public_link_button")
+                )
+                GoldPrimaryButton(
+                    text = "Share Link",
+                    onClick = onShareLink,
+                    modifier = Modifier.weight(1f).testTag("share_public_link_button")
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AccountStatusCard(
     userName: String,
     userEmail: String,
@@ -499,7 +607,7 @@ private fun AccountStatusCard(
                         color = Color.White
                     )
                     Text(
-                        text = if (isAdmin) "Tournament Admin · Cloud Live" else "Cloud Live Viewer / Scorer",
+                        text = if (isAdmin) "Tournament Admin Panel · Full Control" else "Live Viewer Mode · Read Only",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isAdmin) ext.gold else ext.lavender
                     )

@@ -11,11 +11,11 @@
         },
         "scorerId": {
           "type": "string",
-          "description": "Authenticated Firebase UID of the scorer managing this match."
+          "description": "Authenticated Firebase UID of the Tournament Admin scoring this match."
         },
         "scorerName": {
           "type": "string",
-          "description": "Display name of the scorer."
+          "description": "Display name of the Tournament Admin scorer."
         },
         "teamAOverride": {
           "type": "string",
@@ -90,6 +90,17 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Admin allowlist marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "description": "Admin role label."
+        }
+      }
     }
   },
   "firestore": {
@@ -97,7 +108,13 @@
       "schema": {
         "$ref": "#/entities/LiveMatch"
       },
-      "description": "Real-time live match scorecards shared across all signed-in SRPL players and viewers."
+      "description": "Real-time live match scorecards readable by public browser/app spectators and writable exclusively by verified Tournament Admins."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminRecord"
+      },
+      "description": "Optional extra Tournament Admin UID allowlist."
     }
   }
 }

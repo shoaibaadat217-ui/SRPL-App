@@ -466,7 +466,7 @@ fun LiveScorerView(
                             color = ext.okMint
                         )
                         Text(
-                            text = "Live scoring ${record.scorerName.ifBlank { "Official Scorer" }} ke phone se chal rahi hai. Score har ball par yahan auto-update hoga.",
+                            text = "Live scoring Tournament Admin ke phone se chal rahi hai. Score har ball par yahan auto-update hoga.",
                             style = MaterialTheme.typography.bodySmall,
                             color = ext.lavender,
                             textAlign = TextAlign.Center

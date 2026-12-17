@@ -1,0 +1,91 @@
+name: Deploy Public Live Scoreboard (Web)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Pages
+        uses: actions/configure-pages@v5
+
+      - name: Assemble public web portal
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          mkdir -p _site
+          cp web/index.html _site/index.html
+          [ -f logo.png ] && cp logo.png _site/logo.png || true
+          [ -f upi-qr.jpg ] && cp upi-qr.jpg _site/upi-qr.jpg || true
+          [ -d logos ] && cp -r logos _site/logos || true
+          [ -d qr ] && cp -r qr _site/qr || true
+
+          python3 - <<'PY'
+          import json, os, re
+
+          raw_gs = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          if not raw_gs and os.path.exists("app/google-services.json"):
+            with open("app/google-services.json", "r", encoding="utf-8") as f:
+              raw_gs = f.read()
+
+          db_id = ""
+          xml_path = "app/src/main/res/values/firebase_applet_config.xml"
+          if os.path.exists(xml_path):
+            with open(xml_path, "r", encoding="utf-8") as f:
+              m = re.search(r'name="firestore_database_id"[^>]*>([^<]+)<', f.read())
+              if m:
+                db_id = m.group(1).strip()
+
+          if not raw_gs:
+            print("::warning::GOOGLE_SERVICES_JSON secret not set yet; web scoreboard config will stay pending.")
+            raise SystemExit(0)
+
+          gs = json.loads(raw_gs)
+          proj = gs.get("project_info", {})
+          client = (gs.get("client") or [{}])[0]
+          api_key = ((client.get("api_key") or [{}])[0]).get("current_key", "")
+          app_id = client.get("client_info", {}).get("mobilesdk_app_id", "")
+
+          web_cfg = {
+            "apiKey": api_key,
+            "projectId": proj.get("project_id", ""),
+            "storageBucket": proj.get("storage_bucket", ""),
+            "messagingSenderId": proj.get("project_number", ""),
+            "appId": app_id,
+            "databaseId": db_id,
+          }
+          with open("_site/firebase-web-config.js", "w", encoding="utf-8") as out:
+            out.write("window.SRPL_FIREBASE_CONFIG = " + json.dumps(web_cfg) + ";\n")
+          print("Generated _site/firebase-web-config.js for project:", web_cfg["projectId"], "db:", db_id)
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -156,3 +156,112 @@ data class InningsComputedSummary(
     val crr: Double
         get() = if (legalBalls == 0) 0.0 else (totalRuns * 6.0) / legalBalls
 }
+
+data class PlayerMatchStatLine(
+    val matchId: String,
+    val matchLabel: String,
+    val opponentTeam: String,
+    val didBat: Boolean = false,
+    val batRuns: Int = 0,
+    val batBalls: Int = 0,
+    val batFours: Int = 0,
+    val batSixes: Int = 0,
+    val wasOut: Boolean = false,
+    val dismissalText: String = "",
+    val didBowl: Boolean = false,
+    val bowlLegalBalls: Int = 0,
+    val bowlMaidens: Int = 0,
+    val bowlRuns: Int = 0,
+    val bowlWickets: Int = 0,
+    val catches: Int = 0,
+    val runOuts: Int = 0,
+    val stumpings: Int = 0,
+    val isMotm: Boolean = false
+)
+
+data class PlayerLeaderboardEntry(
+    val key: String,
+    val name: String,
+    val teamName: String,
+    val teamFullName: String,
+    val role: String,
+    val isCaptain: Boolean = false,
+    val photoKey: String = "",
+    val matchesPlayed: Int = 0,
+    // Batting
+    val batInnings: Int = 0,
+    val notOuts: Int = 0,
+    val runs: Int = 0,
+    val ballsFaced: Int = 0,
+    val fours: Int = 0,
+    val sixes: Int = 0,
+    val highestScore: Int = 0,
+    val highestNotOut: Boolean = false,
+    val ducks: Int = 0,
+    val thirties: Int = 0,
+    val fifties: Int = 0,
+    // Bowling
+    val bowlInnings: Int = 0,
+    val legalBalls: Int = 0,
+    val maidens: Int = 0,
+    val runsConceded: Int = 0,
+    val wickets: Int = 0,
+    val dotBalls: Int = 0,
+    val bestWickets: Int = 0,
+    val bestRuns: Int = 0,
+    // Fielding & Awards
+    val catches: Int = 0,
+    val runOuts: Int = 0,
+    val stumpings: Int = 0,
+    val motmCount: Int = 0,
+    // Impact & Match Log
+    val mvpPoints: Int = 0,
+    val matchHistory: List<PlayerMatchStatLine> = emptyList()
+) {
+    val battingAverage: Double
+        get() {
+            val dismissals = (batInnings - notOuts).coerceAtLeast(0)
+            return if (dismissals == 0) runs.toDouble() else runs.toDouble() / dismissals
+        }
+
+    val strikeRate: Double
+        get() = if (ballsFaced == 0) 0.0 else (runs * 100.0) / ballsFaced
+
+    val oversDisplay: String
+        get() = "${legalBalls / 6}.${legalBalls % 6}"
+
+    val economy: Double
+        get() = if (legalBalls == 0) 0.0 else (runsConceded * 6.0) / legalBalls
+
+    val bowlingAverage: Double
+        get() = if (wickets == 0) 0.0 else runsConceded.toDouble() / wickets
+
+    val bowlingStrikeRate: Double
+        get() = if (wickets == 0) 0.0 else legalBalls.toDouble() / wickets
+
+    val highScoreDisplay: String
+        get() = if (batInnings == 0) "—" else if (highestNotOut) "$highestScore*" else "$highestScore"
+
+    val bestBowlingDisplay: String
+        get() = if (bowlInnings == 0) "—" else "$bestWickets/$bestRuns"
+
+    val totalFieldingDismissals: Int
+        get() = catches + runOuts + stumpings
+}
+
+data class TournamentLeaderboardState(
+    val allPlayers: List<PlayerLeaderboardEntry> = emptyList(),
+    val topBatsmen: List<PlayerLeaderboardEntry> = emptyList(),
+    val topBowlers: List<PlayerLeaderboardEntry> = emptyList(),
+    val topMvp: List<PlayerLeaderboardEntry> = emptyList(),
+    val bestBatsman: PlayerLeaderboardEntry? = null,
+    val bestBowler: PlayerLeaderboardEntry? = null,
+    val mvpLeader: PlayerLeaderboardEntry? = null,
+    val totalTournamentRuns: Int = 0,
+    val totalTournamentWickets: Int = 0,
+    val totalSixes: Int = 0,
+    val totalFours: Int = 0,
+    val scoredMatchesCount: Int = 0,
+    val completedMatchesCount: Int = 0
+)
+

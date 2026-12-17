@@ -125,72 +125,44 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // Public Cricbuzz-style read access scoped to srpl_s4 tournamentId;
+    // ALL fixture/scorecard writes are strictly restricted to verified Tournament Admin(s).
     match /live_matches/{matchId} {
-      allow get: if isSignedIn() && isValidId(matchId) && existing().tournamentId == 'srpl_s4';
-      allow list: if isSignedIn() && existing().tournamentId == 'srpl_s4';
+      allow get: if isValidId(matchId) && existing().tournamentId == 'srpl_s4';
+      allow list: if existing().tournamentId == 'srpl_s4';
 
       allow create: if isSignedIn() &&
+        isTournamentAdmin() &&
         isValidId(matchId) &&
         isValidLiveMatch(incoming()) &&
         incoming().scorerId == request.auth.uid;
 
       allow update: if isSignedIn() &&
+        isTournamentAdmin() &&
         isValidId(matchId) &&
         isValidLiveMatch(incoming()) &&
         incoming().tournamentId == existing().tournamentId &&
         incoming().createdAt == existing().createdAt &&
-        (
-          (
-            isTournamentAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'scorerId',
-              'scorerName',
-              'teamAOverride',
-              'teamBOverride',
-              'maxOvers',
-              'tossWinner',
-              'tossDecision',
-              'phase',
-              'innings1',
-              'innings2',
-              'resultSummary',
-              'winnerTeam',
-              'manOfTheMatch',
-              'updatedAt'
-            ])
-          ) ||
-          (
-            existing().scorerId == request.auth.uid &&
-            incoming().scorerId == existing().scorerId &&
-            existing().phase != 'COMPLETED' &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'teamAOverride',
-              'teamBOverride',
-              'maxOvers',
-              'tossWinner',
-              'tossDecision',
-              'phase',
-              'innings1',
-              'innings2',
-              'resultSummary',
-              'winnerTeam',
-              'manOfTheMatch',
-              'updatedAt'
-            ])
-          ) ||
-          (
-            existing().scorerId == request.auth.uid &&
-            incoming().scorerId == existing().scorerId &&
-            existing().phase == 'COMPLETED' &&
-            incoming().phase == 'COMPLETED' &&
-            existing().manOfTheMatch == '' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['manOfTheMatch', 'updatedAt'])
-          )
-        );
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'scorerId',
+          'scorerName',
+          'teamAOverride',
+          'teamBOverride',
+          'maxOvers',
+          'tossWinner',
+          'tossDecision',
+          'phase',
+          'innings1',
+          'innings2',
+          'resultSummary',
+          'winnerTeam',
+          'manOfTheMatch',
+          'updatedAt'
+        ]);
 
       allow delete: if isSignedIn() &&
-        isValidId(matchId) &&
-        (isTournamentAdmin() || existing().scorerId == request.auth.uid);
+        isTournamentAdmin() &&
+        isValidId(matchId);
     }
   }
 }

@@ -2,20 +2,31 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,8 +50,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.FixtureMatch
 import com.example.data.model.MatchPhase
+import com.example.data.model.TeamInfo
 import com.example.data.model.shortTeamName
+import com.example.ui.components.TeamLogoImage
 import com.example.ui.theme.LocalSrplColors
 import com.example.ui.viewmodel.TournamentUiState
 import com.example.ui.viewmodel.TournamentViewModel
@@ -183,29 +197,36 @@ fun MatchCenterScreen(
         when (selectedTab) {
             0 -> {
                 if (record == null || record.phase == MatchPhase.NOT_STARTED) {
-                    MatchSetupView(
-                        defaultTeamA = fixture?.teamA.orEmpty(),
-                        defaultTeamB = fixture?.teamB.orEmpty(),
-                        allTeams = uiState.teams,
-                        onStartMatch = { tA, tB, tossW, tossD, s, ns, b ->
-                            viewModel.startMatch(
-                                matchId = matchId,
-                                teamA = tA,
-                                teamB = tB,
-                                tossWinner = tossW,
-                                tossDecision = tossD,
-                                openingStriker = s,
-                                openingNonStriker = ns,
-                                openingBowler = b
-                            )
-                        }
-                    )
+                    if (uiState.isTournamentAdmin) {
+                        MatchSetupView(
+                            defaultTeamA = fixture?.teamA.orEmpty(),
+                            defaultTeamB = fixture?.teamB.orEmpty(),
+                            allTeams = uiState.teams,
+                            onStartMatch = { tA, tB, tossW, tossD, s, ns, b ->
+                                viewModel.startMatch(
+                                    matchId = matchId,
+                                    teamA = tA,
+                                    teamB = tB,
+                                    tossWinner = tossW,
+                                    tossDecision = tossD,
+                                    openingStriker = s,
+                                    openingNonStriker = ns,
+                                    openingBowler = b
+                                )
+                            }
+                        )
+                    } else {
+                        MatchUpcomingViewerCard(
+                            fixture = fixture,
+                            allTeams = uiState.teams
+                        )
+                    }
                 } else {
                     LiveScorerView(
                         record = record,
                         allTeams = uiState.teams,
                         canEdit = canEdit,
-                        isAdmin = viewModel.isTournamentAdmin,
+                        isAdmin = uiState.isTournamentAdmin,
                         onTakeOverScoring = { viewModel.takeOverMatchScoring(matchId) },
                         onRecordBall = { r, exT, exR, isW, dType, outB, fldr, nxt ->
                             viewModel.recordBall(matchId, r, exT, exR, isW, dType, outB, fldr, nxt)
@@ -241,5 +262,112 @@ fun MatchCenterScreen(
                 TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun MatchUpcomingViewerCard(
+    fixture: FixtureMatch?,
+    allTeams: List<TeamInfo>
+) {
+    val ext = LocalSrplColors.current
+    val teamA = fixture?.teamA.orEmpty()
+    val teamB = fixture?.teamB.orEmpty()
+    val squadA = CricketScorerEngine.getSquadForTeam(teamA, allTeams)
+    val squadB = CricketScorerEngine.getSquadForTeam(teamB, allTeams)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+            border = BorderStroke(1.dp, ext.borderPurple)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        TeamLogoImage(teamName = teamA, size = 50.dp, isCircle = true)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(shortTeamName(teamA), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    }
+                    Text("VS", style = MaterialTheme.typography.headlineMedium, color = ext.gold)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        TeamLogoImage(teamName = teamB, size = 50.dp, isCircle = true)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(shortTeamName(teamB), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = ext.cardInner,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = ext.gold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Match abhi shuru nahi hua hai. Sirf Tournament Admin toss aur live scoring shuru kar sakte hain.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.lavender
+                        )
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
+            border = BorderStroke(1.dp, ext.borderPurple)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("PROBABLE SQUADS", style = MaterialTheme.typography.labelLarge, color = ext.gold)
+                HorizontalDivider(color = ext.borderPurple.copy(alpha = 0.5f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(shortTeamName(teamA), style = MaterialTheme.typography.titleSmall, color = ext.gold)
+                        squadA.forEachIndexed { i, p ->
+                            Text("${i + 1}. $p", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(shortTeamName(teamB), style = MaterialTheme.typography.titleSmall, color = ext.gold)
+                        squadB.forEachIndexed { i, p ->
+                            Text("${i + 1}. $p", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -173,28 +173,52 @@ fun FixturesScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Kisi bhi match par tap karke CricHeroes-style Live Scoring aur Scorecard banao. Score har phone par on-the-spot live sync hota hai.",
+                        text = if (uiState.isTournamentAdmin) {
+                            "Admin Panel: Kisi bhi match par tap karke Live Scoring aur Scorecard update karein. Score public web link par on-the-spot sync hota hai."
+                        } else {
+                            "Live Viewer Mode: Scorecard aur fixture sirf Tournament Admin update kar sakte hain. Aap har ball ka score aur scorecard live dekh sakte hain."
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = ext.lavender
                     )
                     Spacer(modifier = Modifier.height(6.dp))
-                    val (syncLabel, syncColor) = when (val cs = uiState.cloudSyncState) {
-                        CloudSyncState.Live -> "● CLOUD LIVE SYNC ON" to ext.okMint
-                        CloudSyncState.Connecting -> "Connecting to Live Cloud..." to ext.gold
-                        is CloudSyncState.Error -> "Sync Notice: ${cs.message}" to ext.badRed
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = syncColor.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, syncColor.copy(alpha = 0.5f))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = syncLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = syncColor,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                        val (syncLabel, syncColor) = when (val cs = uiState.cloudSyncState) {
+                            CloudSyncState.Live -> "● CLOUD LIVE SYNC ON" to ext.okMint
+                            CloudSyncState.Connecting -> "Connecting to Live Cloud..." to ext.gold
+                            is CloudSyncState.Error -> "Sync Notice: ${cs.message}" to ext.badRed
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = syncColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, syncColor.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = syncLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = syncColor,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        val roleLabel = if (uiState.isTournamentAdmin) "★ ADMIN SCORER" else "VIEW ONLY"
+                        val roleColor = if (uiState.isTournamentAdmin) ext.gold else ext.lavender
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = roleColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, roleColor.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = roleLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = roleColor,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                     if (uiState.lastSyncedMs > 0L) {
                         Spacer(modifier = Modifier.height(4.dp))
@@ -270,6 +294,7 @@ fun FixturesScreen(
                         time = time,
                         matches = slotMatches,
                         scoredMatches = uiState.scoredMatches,
+                        isAdmin = uiState.isTournamentAdmin,
                         onOpenMatchCenter = onOpenMatchCenter,
                         modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
                     )
@@ -323,6 +348,7 @@ private fun TimeSlotCard(
     time: String,
     matches: List<IndexedFixture>,
     scoredMatches: Map<String, MatchScorecardRecord>,
+    isAdmin: Boolean,
     onOpenMatchCenter: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -523,9 +549,10 @@ private fun TimeSlotCard(
                                 )
                                 Text(
                                     text = when {
-                                        record == null || record.phase == MatchPhase.NOT_STARTED -> "Score Live"
+                                        record == null || record.phase == MatchPhase.NOT_STARTED ->
+                                            if (isAdmin) "Score Live" else "Match Preview"
                                         record.phase == MatchPhase.COMPLETED -> "View Scorecard"
-                                        else -> "Resume Scoring"
+                                        else -> if (isAdmin) "Resume Scoring" else "Watch Live"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,

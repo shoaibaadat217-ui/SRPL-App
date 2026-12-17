@@ -6,12 +6,16 @@ import com.example.data.model.BowlerComputedLine
 import com.example.data.model.DismissalType
 import com.example.data.model.ExtraType
 import com.example.data.model.FallOfWicketLine
+import com.example.data.model.FixtureMatch
 import com.example.data.model.InningsComputedSummary
 import com.example.data.model.InningsSetup
 import com.example.data.model.MatchPhase
 import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.OverSummaryLine
+import com.example.data.model.PlayerLeaderboardEntry
+import com.example.data.model.PlayerMatchStatLine
 import com.example.data.model.TeamInfo
+import com.example.data.model.TournamentLeaderboardState
 import com.example.data.model.shortTeamName
 import com.example.data.seed.SrplSeedData
 import java.util.Locale
@@ -364,6 +368,408 @@ object CricketScorerEngine {
     }
 
     fun formatDecimal(v: Double): String = String.format(Locale.US, "%.2f", v)
+
+    fun normalizePlayerName(raw: String): String =
+        raw.replace(Regex("\\s*\\(C\\)\\s*$", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .lowercase()
+
+    fun displayPlayerName(raw: String): String =
+        raw.replace(Regex("\\s*\\(C\\)\\s*$", RegexOption.IGNORE_CASE), "").trim()
+
+    fun computeTournamentLeaderboard(
+        teams: List<TeamInfo>,
+        matches: List<FixtureMatch>,
+        scoredMatches: Map<String, MatchScorecardRecord>
+    ): TournamentLeaderboardState {
+        val players = linkedMapOf<String, MutablePlayerAccum>()
+
+        fun ensurePlayer(
+            rawName: String,
+            teamFull: String = "",
+            role: String = "",
+            isCaptain: Boolean = false
+        ): MutablePlayerAccum {
+            val cleanName = displayPlayerName(rawName).ifBlank { rawName.trim() }
+            val key = normalizePlayerName(cleanName)
+            val shortT = if (teamFull.isNotBlank()) shortTeamName(teamFull) else ""
+            val photoKey = SrplSeedData.manualPhoto[key] ?: ""
+            val existing = players[key]
+            if (existing != null) {
+                if (existing.teamName.isBlank() && shortT.isNotBlank()) {
+                    existing.teamName = shortT
+                    existing.teamFullName = teamFull
+                }
+                if (existing.role.isBlank() && role.isNotBlank()) {
+                    existing.role = role
+                }
+                if (isCaptain) existing.isCaptain = true
+                return existing
+            }
+            return MutablePlayerAccum(
+                key = key,
+                name = cleanName,
+                teamName = shortT,
+                teamFullName = teamFull,
+                role = role.ifBlank { if (isCaptain) "Captain" else "Player" },
+                isCaptain = isCaptain || rawName.contains("(C)", ignoreCase = true),
+                photoKey = photoKey
+            ).also { players[key] = it }
+        }
+
+        // Seed all 6 teams (Captain + 10 squad players)
+        teams.forEach { team ->
+            val shortKey = shortTeamName(team.name).lowercase()
+            if (team.captain.isNotBlank()) {
+                ensurePlayer(
+                    rawName = team.captain,
+                    teamFull = team.name,
+                    role = "Captain",
+                    isCaptain = true
+                )
+            }
+            SrplSeedData.rosters[shortKey].orEmpty().forEach { sp ->
+                ensurePlayer(
+                    rawName = sp.name,
+                    teamFull = team.name,
+                    role = sp.role,
+                    isCaptain = sp.name.equals(team.captain, ignoreCase = true)
+                )
+            }
+        }
+
+        var totalRuns = 0
+        var totalWickets = 0
+        var totalSixes = 0
+        var totalFours = 0
+        var scoredCount = 0
+        var completedCount = 0
+
+        val sortedRecords = scoredMatches.entries.sortedBy { (id, _) ->
+            id.removePrefix("match_").toIntOrNull() ?: Int.MAX_VALUE
+        }
+
+        sortedRecords.forEach { (matchId, record) ->
+            if (record.phase == MatchPhase.NOT_STARTED) return@forEach
+            scoredCount += 1
+            if (record.phase == MatchPhase.COMPLETED) completedCount += 1
+
+            val idx = matchId.removePrefix("match_").toIntOrNull()
+            val fixture = idx?.let { matches.getOrNull(it) }
+            val matchLabel = fixture?.label?.ifBlank { "Match ${idx + 1}" } ?: matchId
+
+            val perMatch = mutableMapOf<String, MutableMatchPerf>()
+            fun perfFor(rawName: String, team: String, opp: String): MutableMatchPerf {
+                val p = ensurePlayer(rawName, teamFull = team)
+                return perMatch.getOrPut(p.key) {
+                    MutableMatchPerf(
+                        player = p,
+                        matchId = matchId,
+                        matchLabel = matchLabel,
+                        opponentTeam = shortTeamName(opp)
+                    )
+                }
+            }
+
+            fun processInnings(setup: InningsSetup, target: Int?) {
+                val summary = computeInnings(setup, record.maxOvers, target)
+                totalRuns += summary.totalRuns
+                totalWickets += summary.wickets
+
+                summary.batOrder.forEach { b ->
+                    totalFours += b.fours
+                    totalSixes += b.sixes
+                    val perf = perfFor(b.name, summary.battingTeam, summary.bowlingTeam)
+                    perf.didBat = true
+                    perf.batRuns += b.runs
+                    perf.batBalls += b.balls
+                    perf.batFours += b.fours
+                    perf.batSixes += b.sixes
+                    perf.wasOut = b.isOut
+                    perf.dismissalText = b.dismissalText
+                }
+
+                summary.bowlOrder.forEach { bw ->
+                    val perf = perfFor(bw.name, summary.bowlingTeam, summary.battingTeam)
+                    perf.didBowl = true
+                    perf.bowlLegalBalls += bw.legalBalls
+                    perf.bowlMaidens += bw.maidens
+                    perf.bowlRuns += bw.runsConceded
+                    perf.bowlWickets += bw.wickets
+                }
+
+                // Ball-level dot balls and fielding credits
+                setup.balls.forEach { ball ->
+                    val bowlerPerf = perfFor(ball.bowler, summary.bowlingTeam, summary.battingTeam)
+                    if (ball.extraType == ExtraType.NONE && ball.runsOffBat == 0) {
+                        bowlerPerf.dotBalls += 1
+                    }
+                    if (ball.isWicket) {
+                        when (ball.dismissalType) {
+                            DismissalType.CAUGHT -> {
+                                val catcherName = ball.fielder.trim().ifBlank { ball.bowler }
+                                perfFor(catcherName, summary.bowlingTeam, summary.battingTeam).catches += 1
+                            }
+                            DismissalType.RUN_OUT -> {
+                                if (ball.fielder.isNotBlank()) {
+                                    perfFor(ball.fielder, summary.bowlingTeam, summary.battingTeam).runOuts += 1
+                                }
+                            }
+                            DismissalType.STUMPED -> {
+                                if (ball.fielder.isNotBlank()) {
+                                    perfFor(ball.fielder, summary.bowlingTeam, summary.battingTeam).stumpings += 1
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+
+            val i1 = record.innings1
+            if (i1 != null) {
+                val s1 = computeInnings(i1, record.maxOvers)
+                processInnings(i1, null)
+                val i2 = record.innings2
+                if (i2 != null) {
+                    processInnings(i2, s1.totalRuns + 1)
+                }
+            }
+
+            if (record.manOfTheMatch.isNotBlank()) {
+                val motmKey = normalizePlayerName(record.manOfTheMatch)
+                val existingPerf = perMatch[motmKey]
+                if (existingPerf != null) {
+                    existingPerf.isMotm = true
+                } else {
+                    val p = ensurePlayer(record.manOfTheMatch)
+                    perMatch[p.key] = MutableMatchPerf(
+                        player = p,
+                        matchId = matchId,
+                        matchLabel = matchLabel,
+                        opponentTeam = "",
+                        isMotm = true
+                    )
+                }
+            }
+
+            // Roll up match performances into player career totals
+            perMatch.values.forEach { mp ->
+                val p = mp.player
+                p.matchesPlayed += 1
+                if (mp.didBat) {
+                    p.batInnings += 1
+                    if (!mp.wasOut) p.notOuts += 1
+                    p.runs += mp.batRuns
+                    p.ballsFaced += mp.batBalls
+                    p.fours += mp.batFours
+                    p.sixes += mp.batSixes
+                    if (mp.batRuns == 0 && mp.wasOut) p.ducks += 1
+                    if (mp.batRuns >= 30) p.thirties += 1
+                    if (mp.batRuns >= 50) p.fifties += 1
+                    if (mp.batRuns > p.highestScore ||
+                        (mp.batRuns == p.highestScore && !mp.wasOut && !p.highestNotOut)
+                    ) {
+                        p.highestScore = mp.batRuns
+                        p.highestNotOut = !mp.wasOut
+                    }
+                }
+                if (mp.didBowl) {
+                    p.bowlInnings += 1
+                    p.legalBalls += mp.bowlLegalBalls
+                    p.maidens += mp.bowlMaidens
+                    p.runsConceded += mp.bowlRuns
+                    p.wickets += mp.bowlWickets
+                    p.dotBalls += mp.dotBalls
+                    if (mp.bowlWickets > p.bestWickets ||
+                        (mp.bowlWickets == p.bestWickets && mp.bowlRuns < p.bestRuns)
+                    ) {
+                        p.bestWickets = mp.bowlWickets
+                        p.bestRuns = mp.bowlRuns
+                    }
+                }
+                p.catches += mp.catches
+                p.runOuts += mp.runOuts
+                p.stumpings += mp.stumpings
+                if (mp.isMotm) p.motmCount += 1
+
+                p.matchHistory.add(
+                    PlayerMatchStatLine(
+                        matchId = mp.matchId,
+                        matchLabel = mp.matchLabel,
+                        opponentTeam = mp.opponentTeam,
+                        didBat = mp.didBat,
+                        batRuns = mp.batRuns,
+                        batBalls = mp.batBalls,
+                        batFours = mp.batFours,
+                        batSixes = mp.batSixes,
+                        wasOut = mp.wasOut,
+                        dismissalText = mp.dismissalText,
+                        didBowl = mp.didBowl,
+                        bowlLegalBalls = mp.bowlLegalBalls,
+                        bowlMaidens = mp.bowlMaidens,
+                        bowlRuns = mp.bowlRuns,
+                        bowlWickets = mp.bowlWickets,
+                        catches = mp.catches,
+                        runOuts = mp.runOuts,
+                        stumpings = mp.stumpings,
+                        isMotm = mp.isMotm
+                    )
+                )
+            }
+        }
+
+        val allEntries = players.values.map { it.toEntry() }
+
+        val topBatsmen = allEntries
+            .filter { it.batInnings > 0 }
+            .sortedWith(
+                compareByDescending<PlayerLeaderboardEntry> { it.runs }
+                    .thenByDescending { it.strikeRate }
+                    .thenByDescending { it.sixes }
+                    .thenByDescending { it.battingAverage }
+            )
+
+        val topBowlers = allEntries
+            .filter { it.bowlInnings > 0 }
+            .sortedWith(
+                compareByDescending<PlayerLeaderboardEntry> { it.wickets }
+                    .thenBy { it.economy }
+                    .thenBy { it.runsConceded }
+                    .thenByDescending { it.dotBalls }
+            )
+
+        val topMvp = allEntries
+            .filter { it.matchesPlayed > 0 }
+            .sortedWith(
+                compareByDescending<PlayerLeaderboardEntry> { it.mvpPoints }
+                    .thenByDescending { it.runs }
+                    .thenByDescending { it.wickets }
+            )
+
+        return TournamentLeaderboardState(
+            allPlayers = allEntries.sortedWith(
+                compareByDescending<PlayerLeaderboardEntry> { it.mvpPoints }
+                    .thenByDescending { it.runs }
+                    .thenBy { it.name }
+            ),
+            topBatsmen = topBatsmen,
+            topBowlers = topBowlers,
+            topMvp = topMvp,
+            bestBatsman = topBatsmen.firstOrNull(),
+            bestBowler = topBowlers.firstOrNull(),
+            mvpLeader = topMvp.firstOrNull(),
+            totalTournamentRuns = totalRuns,
+            totalTournamentWickets = totalWickets,
+            totalSixes = totalSixes,
+            totalFours = totalFours,
+            scoredMatchesCount = scoredCount,
+            completedMatchesCount = completedCount
+        )
+    }
+
+    private class MutablePlayerAccum(
+        val key: String,
+        val name: String,
+        var teamName: String,
+        var teamFullName: String,
+        var role: String,
+        var isCaptain: Boolean,
+        val photoKey: String
+    ) {
+        var matchesPlayed = 0
+        var batInnings = 0
+        var notOuts = 0
+        var runs = 0
+        var ballsFaced = 0
+        var fours = 0
+        var sixes = 0
+        var highestScore = 0
+        var highestNotOut = false
+        var ducks = 0
+        var thirties = 0
+        var fifties = 0
+
+        var bowlInnings = 0
+        var legalBalls = 0
+        var maidens = 0
+        var runsConceded = 0
+        var wickets = 0
+        var dotBalls = 0
+        var bestWickets = 0
+        var bestRuns = Int.MAX_VALUE
+
+        var catches = 0
+        var runOuts = 0
+        var stumpings = 0
+        var motmCount = 0
+        val matchHistory = mutableListOf<PlayerMatchStatLine>()
+
+        fun toEntry(): PlayerLeaderboardEntry {
+            val mvp = runs + fours + (sixes * 2) + (wickets * 20) + (maidens * 10) +
+                ((catches + runOuts + stumpings) * 8) + (motmCount * 15)
+            return PlayerLeaderboardEntry(
+                key = key,
+                name = name,
+                teamName = teamName,
+                teamFullName = teamFullName,
+                role = role,
+                isCaptain = isCaptain,
+                photoKey = photoKey,
+                matchesPlayed = matchesPlayed,
+                batInnings = batInnings,
+                notOuts = notOuts,
+                runs = runs,
+                ballsFaced = ballsFaced,
+                fours = fours,
+                sixes = sixes,
+                highestScore = highestScore,
+                highestNotOut = highestNotOut,
+                ducks = ducks,
+                thirties = thirties,
+                fifties = fifties,
+                bowlInnings = bowlInnings,
+                legalBalls = legalBalls,
+                maidens = maidens,
+                runsConceded = runsConceded,
+                wickets = wickets,
+                dotBalls = dotBalls,
+                bestWickets = bestWickets,
+                bestRuns = if (bestRuns == Int.MAX_VALUE) 0 else bestRuns,
+                catches = catches,
+                runOuts = runOuts,
+                stumpings = stumpings,
+                motmCount = motmCount,
+                mvpPoints = mvp,
+                matchHistory = matchHistory.toList()
+            )
+        }
+    }
+
+    private class MutableMatchPerf(
+        val player: MutablePlayerAccum,
+        val matchId: String,
+        val matchLabel: String,
+        val opponentTeam: String,
+        var isMotm: Boolean = false
+    ) {
+        var didBat = false
+        var batRuns = 0
+        var batBalls = 0
+        var batFours = 0
+        var batSixes = 0
+        var wasOut = false
+        var dismissalText = ""
+        var didBowl = false
+        var bowlLegalBalls = 0
+        var bowlMaidens = 0
+        var bowlRuns = 0
+        var bowlWickets = 0
+        var dotBalls = 0
+        var catches = 0
+        var runOuts = 0
+        var stumpings = 0
+    }
 
     private class MutableBatter(val name: String) {
         var runs = 0

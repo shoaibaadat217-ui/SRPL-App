@@ -40,6 +40,19 @@ class LiveMatchRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing live matches.")
     }
 
+    suspend fun isAdminAllowlisted(uid: String): Boolean {
+        if (uid.isBlank() || !VALID_ID_REGEX.matches(uid)) return false
+        val docPath = "admins/$uid"
+        return try {
+            db.collection("admins").document(uid).get().await().exists()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            false
+        }
+    }
+
     fun observeLiveMatches(): Flow<Map<String, MatchScorecardRecord>> = flow {
         val uid = requireUserId()
         val path = COLLECTION_LIVE_MATCHES

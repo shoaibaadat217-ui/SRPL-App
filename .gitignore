@@ -11,3 +11,6 @@
 *-debug.log
 firestore-debug.log
 firebase-debug.log
+_site/
+firebase-web-config.js
+
