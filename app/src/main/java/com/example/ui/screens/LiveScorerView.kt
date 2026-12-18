@@ -25,6 +25,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +73,11 @@ import com.example.ui.components.GoldOutlinedButton
 import com.example.ui.components.GoldPrimaryButton
 import com.example.ui.components.TeamLogoImage
 import com.example.ui.theme.LocalSrplColors
+import com.example.util.BallBroadcastHighlight
+import com.example.util.BroadcastHighlightsHelper
+import com.example.util.BroadcastTone
 import com.example.util.CricketScorerEngine
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,7 +95,9 @@ fun LiveScorerView(
         dismissalType: DismissalType?,
         outBatter: String?,
         fielder: String,
-        nextBatter: String?
+        nextBatter: String?,
+        fielder2: String,
+        isDirectHit: Boolean
     ) -> Unit,
     onUndoBall: () -> Unit,
     onSwapStrike: () -> Unit,
@@ -104,6 +116,7 @@ fun LiveScorerView(
 
     val isInn2 = record.phase == MatchPhase.INNINGS_2 || record.phase == MatchPhase.COMPLETED
     val activeSummary = if (isInn2 && s2 != null) s2 else s1
+    val activeBallsCount = if (isInn2 && record.innings2 != null) record.innings2.balls.size else inn1.balls.size
 
     var showBowlerDialog by remember { mutableStateOf(false) }
     var showExtraDialog by remember { mutableStateOf<ExtraType?>(null) }
@@ -111,6 +124,24 @@ fun LiveScorerView(
     var showSecondInningsDialog by remember { mutableStateOf(false) }
     var showEndInningsConfirm by remember { mutableStateOf(false) }
     var showMotmDialog by remember { mutableStateOf(false) }
+
+    val currentHighlight = remember(activeSummary.lastBall, activeBallsCount, activeSummary.isHattrickCompleted) {
+        activeSummary.lastBall?.let {
+            BroadcastHighlightsHelper.buildHighlight(it, activeBallsCount, activeSummary.isHattrickCompleted)
+        }
+    }
+    var lastCelebratedCount by remember(record.matchId, isInn2) { mutableIntStateOf(activeBallsCount) }
+    var flashHighlight by remember { mutableStateOf<BallBroadcastHighlight?>(null) }
+    LaunchedEffect(activeBallsCount, isInn2) {
+        if (activeBallsCount > lastCelebratedCount && currentHighlight != null) {
+            flashHighlight = currentHighlight
+            lastCelebratedCount = activeBallsCount
+            delay(4200L)
+            flashHighlight = null
+        } else {
+            lastCelebratedCount = activeBallsCount
+        }
+    }
 
     val batSquad = remember(activeSummary.battingTeam, allTeams) {
         CricketScorerEngine.getSquadForTeam(activeSummary.battingTeam, allTeams)
@@ -217,6 +248,82 @@ fun LiveScorerView(
                     )
                 }
             }
+        }
+
+        // Hattrick Ball / Hat-trick Completed Alert Banner
+        if (activeSummary.isHattrickCompleted || activeSummary.isHattrickBall) {
+            val isDoneHat = activeSummary.isHattrickCompleted
+            val hatBowler = CricketScorerEngine.displayPlayerName(activeSummary.hattrickBowler)
+            Card(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isDoneHat) ext.gold.copy(alpha = 0.2f) else ext.badDeep.copy(alpha = 0.35f)
+                ),
+                border = BorderStroke(1.5.dp, if (isDoneHat) ext.gold else ext.badRed)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isDoneHat) "HAT-TRICK COMPLETED!" else "⚡ HAT-TRICK BALL! ⚡",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isDoneHat) ext.gold else ext.badRed
+                        )
+                        Text(
+                            text = if (isDoneHat) {
+                                "$hatBowler ne lagatar 3 wickets liye! Zabardast!"
+                            } else {
+                                "$hatBowler 2 lagatar wickets par hain — agla ball HAT-TRICK ball hai!"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isDoneHat) ext.gold else ext.badRed
+                    ) {
+                        Text(
+                            text = BroadcastHighlightsHelper.formatIplPlayerTag(hatBowler),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isDoneHat) Color.Black else Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Animated Live Event Celebration Card (on 4, 6, 1, Catch, Run Out, Wicket)
+        AnimatedVisibility(
+            visible = flashHighlight != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.92f),
+            exit = fadeOut() + scaleOut(targetScale = 0.95f)
+        ) {
+            flashHighlight?.let { hl ->
+                BroadcastActionCard(
+                    highlight = hl,
+                    isHeroFlash = true,
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                )
+            }
+        }
+
+        // Persistent Last Ball Broadcast Strip when not showing the big flash
+        if (flashHighlight == null && currentHighlight != null) {
+            BroadcastActionCard(
+                highlight = currentHighlight,
+                isHeroFlash = false,
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+            )
         }
 
         // Phase banners: Completed or Innings Break
@@ -532,16 +639,16 @@ fun LiveScorerView(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ScorePadButton("0", Modifier.weight(1f)) {
-                                onRecordBall(0, ExtraType.NONE, 0, false, null, null, "", null)
+                                onRecordBall(0, ExtraType.NONE, 0, false, null, null, "", null, "", false)
                             }
                             ScorePadButton("1", Modifier.weight(1f)) {
-                                onRecordBall(1, ExtraType.NONE, 0, false, null, null, "", null)
+                                onRecordBall(1, ExtraType.NONE, 0, false, null, null, "", null, "", false)
                             }
                             ScorePadButton("2", Modifier.weight(1f)) {
-                                onRecordBall(2, ExtraType.NONE, 0, false, null, null, "", null)
+                                onRecordBall(2, ExtraType.NONE, 0, false, null, null, "", null, "", false)
                             }
                             ScorePadButton("3", Modifier.weight(1f)) {
-                                onRecordBall(3, ExtraType.NONE, 0, false, null, null, "", null)
+                                onRecordBall(3, ExtraType.NONE, 0, false, null, null, "", null, "", false)
                             }
                         }
 
@@ -550,10 +657,10 @@ fun LiveScorerView(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ScorePadButton("4", Modifier.weight(1f), highlightGold = true) {
-                                onRecordBall(4, ExtraType.NONE, 0, false, null, null, "", null)
+                                onRecordBall(4, ExtraType.NONE, 0, false, null, null, "", null, "", false)
                             }
                             ScorePadButton("6", Modifier.weight(1f), highlightGold = true) {
-                                onRecordBall(6, ExtraType.NONE, 0, false, null, null, "", null)
+                                onRecordBall(6, ExtraType.NONE, 0, false, null, null, "", null, "", false)
                             }
                             ScorePadButton("WD", Modifier.weight(1f), isExtra = true) {
                                 showExtraDialog = ExtraType.WIDE
@@ -734,14 +841,14 @@ fun LiveScorerView(
             confirmButton = {
                 TextButton(onClick = {
                     when (extraType) {
-                        ExtraType.WIDE -> onRecordBall(0, ExtraType.WIDE, 1 + runsSelected, false, null, null, "", null)
+                        ExtraType.WIDE -> onRecordBall(0, ExtraType.WIDE, 1 + runsSelected, false, null, null, "", null, "", false)
                         ExtraType.NO_BALL -> {
                             val batRuns = if (isOffBat) runsSelected else 0
                             val extra = if (isOffBat) 1 else 1 + runsSelected
-                            onRecordBall(batRuns, ExtraType.NO_BALL, extra, false, null, null, "", null)
+                            onRecordBall(batRuns, ExtraType.NO_BALL, extra, false, null, null, "", null, "", false)
                         }
-                        ExtraType.BYE -> onRecordBall(0, ExtraType.BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null)
-                        ExtraType.LEG_BYE -> onRecordBall(0, ExtraType.LEG_BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null)
+                        ExtraType.BYE -> onRecordBall(0, ExtraType.BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null, "", false)
+                        ExtraType.LEG_BYE -> onRecordBall(0, ExtraType.LEG_BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null, "", false)
                         ExtraType.NONE -> Unit
                     }
                     showExtraDialog = null
@@ -753,24 +860,31 @@ fun LiveScorerView(
         )
     }
 
-    // Wicket Dialog
+    // Wicket Dialog (Normal / Wide / No Ball + Direct Hit / Throw + Stump + Running Runs on any wicket)
     if (showWicketDialog) {
-        var isOnNoBall by remember { mutableStateOf(false) }
+        var deliveryExtra by remember { mutableStateOf(ExtraType.NONE) } // NONE, WIDE, NO_BALL
         var dismissalType by remember { mutableStateOf(DismissalType.BOWLED) }
         var outBatter by remember { mutableStateOf(activeSummary.currentStriker) }
         var fielder by remember { mutableStateOf(bowlSquad.firstOrNull().orEmpty()) }
+        var fielder2 by remember {
+            mutableStateOf(
+                bowlSquad.firstOrNull { it != bowlSquad.firstOrNull() }
+                    ?: bowlSquad.firstOrNull().orEmpty()
+            )
+        }
+        var isDirectHit by remember { mutableStateOf(false) }
         var nextBatter by remember { mutableStateOf(availableBatters.firstOrNull()) }
         var completedRuns by remember { mutableIntStateOf(0) }
 
-        val allowedTypes = if (isOnNoBall) {
-            listOf(DismissalType.RUN_OUT)
-        } else {
-            DismissalType.entries
+        val allowedTypes = when (deliveryExtra) {
+            ExtraType.WIDE -> listOf(DismissalType.STUMPED, DismissalType.RUN_OUT)
+            ExtraType.NO_BALL -> listOf(DismissalType.RUN_OUT)
+            else -> DismissalType.entries
         }
         val effectiveDismissalType = if (dismissalType in allowedTypes) {
             dismissalType
         } else {
-            DismissalType.RUN_OUT
+            allowedTypes.first()
         }
         val effectiveOutBatter = if (effectiveDismissalType == DismissalType.RUN_OUT) {
             outBatter
@@ -786,11 +900,39 @@ fun LiveScorerView(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = isOnNoBall, onCheckedChange = { isOnNoBall = it })
+                    Text("Ball Type", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = deliveryExtra == ExtraType.NONE,
+                            onClick = { deliveryExtra = ExtraType.NONE },
+                            label = { Text("Normal Ball") },
+                            modifier = Modifier.testTag("wicket_delivery_normal")
+                        )
+                        FilterChip(
+                            selected = deliveryExtra == ExtraType.WIDE,
+                            onClick = { deliveryExtra = ExtraType.WIDE },
+                            label = { Text("Wide (St / RO)") },
+                            modifier = Modifier.testTag("wicket_delivery_wide")
+                        )
+                        FilterChip(
+                            selected = deliveryExtra == ExtraType.NO_BALL,
+                            onClick = { deliveryExtra = ExtraType.NO_BALL },
+                            label = { Text("No Ball (RO Only)") },
+                            modifier = Modifier.testTag("wicket_delivery_nb")
+                        )
+                    }
+                    if (deliveryExtra == ExtraType.WIDE || deliveryExtra == ExtraType.NO_BALL) {
                         Text(
-                            text = "No Ball par out? (Sirf Run Out allowed)",
-                            style = MaterialTheme.typography.labelMedium
+                            text = if (deliveryExtra == ExtraType.WIDE) {
+                                "Wide Ball par sirf Stumped aur Run Out hoga (Ball count nahi hogi)."
+                            } else {
+                                "No Ball par Stumping nahi, sirf Run Out hoga (Ball count nahi hogi)."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.gold
                         )
                     }
 
@@ -808,6 +950,17 @@ fun LiveScorerView(
                         }
                     }
 
+                    Text("Runs bhaag ke liye (completed runs)", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 1, 2, 3).forEach { r ->
+                            FilterChip(
+                                selected = completedRuns == r,
+                                onClick = { completedRuns = r },
+                                label = { Text("$r") }
+                            )
+                        }
+                    }
+
                     if (effectiveDismissalType == DismissalType.RUN_OUT) {
                         Text("Kaun out hua?", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -819,24 +972,47 @@ fun LiveScorerView(
                                 )
                             }
                         }
-                        Text("Out hone se pehle runs completed", style = MaterialTheme.typography.labelMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(0, 1, 2).forEach { r ->
-                                FilterChip(
-                                    selected = completedRuns == r,
-                                    onClick = { completedRuns = r },
-                                    label = { Text("$r") }
-                                )
-                            }
+                        Text("Run Out Mode", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !isDirectHit,
+                                onClick = { isDirectHit = false },
+                                label = { Text("Throw + Stump") },
+                                modifier = Modifier.testTag("runout_relay_chip")
+                            )
+                            FilterChip(
+                                selected = isDirectHit,
+                                onClick = { isDirectHit = true },
+                                label = { Text("Direct Hit") },
+                                modifier = Modifier.testTag("runout_direct_hit_chip")
+                            )
                         }
-                    }
-
-                    if (effectiveDismissalType == DismissalType.CAUGHT ||
-                        effectiveDismissalType == DismissalType.RUN_OUT ||
+                        if (isDirectHit) {
+                            PlayerDropdown(
+                                label = "Direct Hit kisne maara?",
+                                selected = fielder,
+                                options = bowlSquad,
+                                onSelect = { fielder = it }
+                            )
+                        } else {
+                            PlayerDropdown(
+                                label = "Throw kisne kiya?",
+                                selected = fielder,
+                                options = bowlSquad,
+                                onSelect = { fielder = it }
+                            )
+                            PlayerDropdown(
+                                label = "Stump par kisne lagaya?",
+                                selected = fielder2,
+                                options = bowlSquad,
+                                onSelect = { fielder2 = it }
+                            )
+                        }
+                    } else if (effectiveDismissalType == DismissalType.CAUGHT ||
                         effectiveDismissalType == DismissalType.STUMPED
                     ) {
                         PlayerDropdown(
-                            label = "Fielder / Keeper",
+                            label = if (effectiveDismissalType == DismissalType.CAUGHT) "Catcher (Fielder)" else "Wicketkeeper",
                             selected = fielder,
                             options = bowlSquad,
                             onSelect = { fielder = it }
@@ -855,15 +1031,29 @@ fun LiveScorerView(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    val finalBatRuns = if (deliveryExtra == ExtraType.WIDE) 0 else completedRuns
+                    val finalExtraRuns = when (deliveryExtra) {
+                        ExtraType.WIDE -> 1 + completedRuns
+                        ExtraType.NO_BALL -> 1
+                        else -> 0
+                    }
+                    val f1 = when (effectiveDismissalType) {
+                        DismissalType.CAUGHT, DismissalType.STUMPED, DismissalType.RUN_OUT -> fielder
+                        else -> ""
+                    }
+                    val f2 = if (effectiveDismissalType == DismissalType.RUN_OUT && !isDirectHit) fielder2 else ""
+                    val directFlag = effectiveDismissalType == DismissalType.RUN_OUT && isDirectHit
                     onRecordBall(
-                        if (effectiveDismissalType == DismissalType.RUN_OUT) completedRuns else 0,
-                        if (isOnNoBall) ExtraType.NO_BALL else ExtraType.NONE,
-                        if (isOnNoBall) 1 else 0,
+                        finalBatRuns,
+                        deliveryExtra,
+                        finalExtraRuns,
                         true,
                         effectiveDismissalType,
                         effectiveOutBatter,
-                        fielder,
-                        nextBatter
+                        f1,
+                        nextBatter,
+                        f2,
+                        directFlag
                     )
                     showWicketDialog = false
                 }) { Text("Confirm OUT") }
@@ -1033,5 +1223,85 @@ private fun ScorePadButton(
             fontWeight = FontWeight.ExtraBold,
             fontSize = 16.sp
         )
+    }
+}
+
+@Composable
+private fun BroadcastActionCard(
+    highlight: BallBroadcastHighlight,
+    isHeroFlash: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalSrplColors.current
+    val accent = when (highlight.tone) {
+        BroadcastTone.SIX, BroadcastTone.HATTRICK -> ext.gold
+        BroadcastTone.FOUR, BroadcastTone.RUN -> ext.okMint
+        BroadcastTone.WICKET -> ext.badRed
+        BroadcastTone.EXTRA, BroadcastTone.DOT -> ext.lavender
+    }
+    val container = when {
+        highlight.tone == BroadcastTone.SIX || highlight.tone == BroadcastTone.HATTRICK ->
+            ext.gold.copy(alpha = if (isHeroFlash) 0.24f else 0.12f)
+        highlight.tone == BroadcastTone.WICKET ->
+            ext.badDeep.copy(alpha = if (isHeroFlash) 0.38f else 0.20f)
+        highlight.tone == BroadcastTone.FOUR ->
+            ext.okMint.copy(alpha = if (isHeroFlash) 0.18f else 0.10f)
+        else -> ext.cardInner
+    }
+
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = container),
+        border = BorderStroke(if (isHeroFlash) 2.dp else 1.dp, accent.copy(alpha = if (isHeroFlash) 0.95f else 0.45f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = if (isHeroFlash) 12.dp else 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = accent,
+                modifier = Modifier.defaultMinSize(minWidth = 74.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = highlight.iplPlayerTag,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black,
+                        color = if (highlight.tone == BroadcastTone.WICKET) Color.White else Color.Black
+                    )
+                    Text(
+                        text = highlight.badgeTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (highlight.tone == BroadcastTone.WICKET) Color.White else Color.Black
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = highlight.quote,
+                    style = if (isHeroFlash) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (highlight.tone == BroadcastTone.WICKET) Color.White else accent
+                )
+                Text(
+                    text = "${highlight.playerFullName} · ${highlight.subText}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.9f)
+                )
+            }
+        }
     }
 }

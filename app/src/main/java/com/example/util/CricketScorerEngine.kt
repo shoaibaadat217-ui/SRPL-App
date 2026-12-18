@@ -90,12 +90,15 @@ object CricketScorerEngine {
 
         val overMap = linkedMapOf<Int, MutableOver>()
         var needsNewBowler = false
+        val bowlerStreak = mutableMapOf<String, Int>()
+        var lastBallWasHattrick = false
 
         setup.balls.forEach { ball ->
             val currentOverIdx = (legalBalls / 6) + 1
             val overBucket = overMap.getOrPut(currentOverIdx) {
                 MutableOver(currentOverIdx, ball.bowler)
             }
+            overBucket.facedBy.add(displayPlayerName(ball.striker))
 
             val bStriker = ensureBatter(ball.striker)
             val bBowler = ensureBowler(ball.bowler)
@@ -119,7 +122,7 @@ object CricketScorerEngine {
                 }
                 ExtraType.NO_BALL -> {
                     noBalls += ball.extraRuns
-                    bStriker.balls += 1
+                    // No Ball batter ke balls faced me count nahi hoga
                     bStriker.runs += ball.runsOffBat
                     if (ball.runsOffBat == 4) bStriker.fours += 1
                     if (ball.runsOffBat == 6) bStriker.sixes += 1
@@ -171,6 +174,21 @@ object CricketScorerEngine {
                     )
                 )
             }
+
+            if (isLegal) {
+                if (ball.isWicket && ball.dismissalType?.creditedToBowler == true) {
+                    val nextStreak = (bowlerStreak[ball.bowler] ?: 0) + 1
+                    bowlerStreak[ball.bowler] = nextStreak
+                    lastBallWasHattrick = nextStreak >= 3
+                } else {
+                    bowlerStreak[ball.bowler] = 0
+                    lastBallWasHattrick = false
+                }
+            } else {
+                lastBallWasHattrick = false
+            }
+
+            overBucket.scoreAfterOver = "$totalRuns-$wickets"
 
             if (overBucket.legalBalls == 6 && overBucket.bowlerRuns == 0) {
                 bBowler.maidens += 1
@@ -251,6 +269,12 @@ object CricketScorerEngine {
             (legalBalls / 6) + 1
         }
         val currentOverChips = overMap[currentOverNumber]?.chips ?: emptyList()
+        val isHattrickBall = !isComplete && !needsNewBowler && (bowlerStreak[activeBowler] ?: 0) >= 2
+        val hattrickBowler = when {
+            isHattrickBall -> activeBowler
+            lastBallWasHattrick -> setup.balls.lastOrNull()?.bowler ?: activeBowler
+            else -> ""
+        }
 
         return InningsComputedSummary(
             battingTeam = setup.battingTeam,
@@ -267,14 +291,26 @@ object CricketScorerEngine {
             bowlOrder = bowlerOrder.map { bowlerStats.getValue(it).toLine() },
             fallOfWickets = fowList,
             overSummaries = overMap.values.map {
-                OverSummaryLine(it.overNumber, it.bowlerName, it.chips.toList(), it.runs, it.wickets)
+                OverSummaryLine(
+                    overNumber = it.overNumber,
+                    bowlerName = it.bowlerName,
+                    ballChips = it.chips.toList(),
+                    runsInOver = it.runs,
+                    wicketsInOver = it.wickets,
+                    facedBy = it.facedBy.toList(),
+                    scoreAfterOver = it.scoreAfterOver
+                )
             },
             currentStriker = striker,
             currentNonStriker = nonStriker,
             currentBowler = activeBowler,
             needsNewBowler = needsNewBowler,
             isComplete = isComplete,
-            currentOverChips = currentOverChips
+            currentOverChips = currentOverChips,
+            isHattrickBall = isHattrickBall,
+            isHattrickCompleted = lastBallWasHattrick,
+            hattrickBowler = hattrickBowler,
+            lastBall = setup.balls.lastOrNull()
         )
     }
 
@@ -356,10 +392,17 @@ object CricketScorerEngine {
     private fun formatDismissal(ball: BallEvent): String {
         val bowlerShort = ball.bowler.replace(" (C)", "")
         val fielderShort = ball.fielder.replace(" (C)", "").trim()
+        val fielder2Short = ball.fielder2.replace(" (C)", "").trim()
         return when (ball.dismissalType) {
             DismissalType.BOWLED -> "b $bowlerShort"
             DismissalType.CAUGHT -> if (fielderShort.isNotBlank()) "c $fielderShort b $bowlerShort" else "c & b $bowlerShort"
-            DismissalType.RUN_OUT -> if (fielderShort.isNotBlank()) "run out ($fielderShort)" else "run out"
+            DismissalType.RUN_OUT -> when {
+                ball.isDirectHit && fielderShort.isNotBlank() -> "run out (Direct Hit · $fielderShort)"
+                fielderShort.isNotBlank() && fielder2Short.isNotBlank() && !fielderShort.equals(fielder2Short, ignoreCase = true) ->
+                    "run out ($fielderShort / $fielder2Short)"
+                fielderShort.isNotBlank() -> "run out ($fielderShort)"
+                else -> "run out"
+            }
             DismissalType.STUMPED -> if (fielderShort.isNotBlank()) "st $fielderShort b $bowlerShort" else "st b $bowlerShort"
             DismissalType.LBW -> "lbw b $bowlerShort"
             DismissalType.HIT_WICKET -> "hit wkt b $bowlerShort"
@@ -512,7 +555,14 @@ object CricketScorerEngine {
                             }
                             DismissalType.RUN_OUT -> {
                                 if (ball.fielder.isNotBlank()) {
-                                    perfFor(ball.fielder, summary.bowlingTeam, summary.battingTeam).runOuts += 1
+                                    val throwPerf = perfFor(ball.fielder, summary.bowlingTeam, summary.battingTeam)
+                                    throwPerf.runOuts += 1
+                                    if (ball.isDirectHit) throwPerf.directHits += 1
+                                }
+                                if (!ball.isDirectHit && ball.fielder2.isNotBlank() &&
+                                    normalizePlayerName(ball.fielder2) != normalizePlayerName(ball.fielder)
+                                ) {
+                                    perfFor(ball.fielder2, summary.bowlingTeam, summary.battingTeam).runOuts += 1
                                 }
                             }
                             DismissalType.STUMPED -> {
@@ -591,6 +641,7 @@ object CricketScorerEngine {
                 p.catches += mp.catches
                 p.runOuts += mp.runOuts
                 p.stumpings += mp.stumpings
+                p.directHits += mp.directHits
                 if (mp.isMotm) p.motmCount += 1
 
                 p.matchHistory.add(
@@ -639,6 +690,17 @@ object CricketScorerEngine {
                     .thenByDescending { it.dotBalls }
             )
 
+        val topFielders = allEntries
+            .filter { it.totalFieldingDismissals > 0 }
+            .sortedWith(
+                compareByDescending<PlayerLeaderboardEntry> { it.totalFieldingDismissals }
+                    .thenByDescending { it.catches }
+                    .thenByDescending { it.runOuts }
+                    .thenByDescending { it.directHits }
+                    .thenByDescending { it.stumpings }
+                    .thenBy { it.name }
+            )
+
         val topMvp = allEntries
             .filter { it.matchesPlayed > 0 }
             .sortedWith(
@@ -655,9 +717,11 @@ object CricketScorerEngine {
             ),
             topBatsmen = topBatsmen,
             topBowlers = topBowlers,
+            topFielders = topFielders,
             topMvp = topMvp,
             bestBatsman = topBatsmen.firstOrNull(),
             bestBowler = topBowlers.firstOrNull(),
+            bestFielder = topFielders.firstOrNull(),
             mvpLeader = topMvp.firstOrNull(),
             totalTournamentRuns = totalRuns,
             totalTournamentWickets = totalWickets,
@@ -702,6 +766,7 @@ object CricketScorerEngine {
         var catches = 0
         var runOuts = 0
         var stumpings = 0
+        var directHits = 0
         var motmCount = 0
         val matchHistory = mutableListOf<PlayerMatchStatLine>()
 
@@ -739,6 +804,7 @@ object CricketScorerEngine {
                 catches = catches,
                 runOuts = runOuts,
                 stumpings = stumpings,
+                directHits = directHits,
                 motmCount = motmCount,
                 mvpPoints = mvp,
                 matchHistory = matchHistory.toList()
@@ -769,6 +835,7 @@ object CricketScorerEngine {
         var catches = 0
         var runOuts = 0
         var stumpings = 0
+        var directHits = 0
     }
 
     private class MutableBatter(val name: String) {
@@ -795,5 +862,7 @@ object CricketScorerEngine {
         var bowlerRuns = 0
         var wickets = 0
         val chips = mutableListOf<String>()
+        val facedBy = linkedSetOf<String>()
+        var scoreAfterOver = ""
     }
 }

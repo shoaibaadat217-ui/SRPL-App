@@ -44,6 +44,8 @@ function validMatchPayload(overrides = {}) {
           extraRuns: 0,
           isWicket: false,
           fielder: "",
+          fielder2: "",
+          isDirectHit: false,
           manualStrikeSwapAfter: false,
         },
       ],

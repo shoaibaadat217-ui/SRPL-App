@@ -228,8 +228,8 @@ fun MatchCenterScreen(
                         canEdit = canEdit,
                         isAdmin = uiState.isTournamentAdmin,
                         onTakeOverScoring = { viewModel.takeOverMatchScoring(matchId) },
-                        onRecordBall = { r, exT, exR, isW, dType, outB, fldr, nxt ->
-                            viewModel.recordBall(matchId, r, exT, exR, isW, dType, outB, fldr, nxt)
+                        onRecordBall = { r, exT, exR, isW, dType, outB, fldr, nxt, fldr2, dirHit ->
+                            viewModel.recordBall(matchId, r, exT, exR, isW, dType, outB, fldr, nxt, fldr2, dirHit)
                         },
                         onUndoBall = { viewModel.undoLastBall(matchId) },
                         onSwapStrike = { viewModel.swapStrike(matchId) },

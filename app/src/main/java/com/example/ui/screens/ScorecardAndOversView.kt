@@ -406,39 +406,80 @@ private fun OverTimelineCard(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalSrplColors.current
+    val bowlerClean = CricketScorerEngine.displayPlayerName(over.bowlerName)
+    val facedText = if (over.facedBy.isNotEmpty()) {
+        "$bowlerClean to ${over.facedBy.joinToString(", ")}"
+    } else {
+        "Over ${over.overNumber} · $bowlerClean"
+    }
+
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
         border = BorderStroke(1.dp, ext.borderPurple)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(56.dp)
             ) {
                 Text(
-                    text = "Over ${over.overNumber} · ${over.bowlerName}",
-                    style = MaterialTheme.typography.labelLarge,
+                    text = "Ov ${over.overNumber}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
                     color = Color.White
                 )
+                if (over.scoreAfterOver.isNotBlank()) {
+                    Text(
+                        text = over.scoreAfterOver,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.lavender
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = "${over.runsInOver} runs" + if (over.wicketsInOver > 0) " · ${over.wicketsInOver} wkt" else "",
+                    text = facedText,
                     style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    over.ballChips.forEach { chip ->
+                        BallChipBadge(chip)
+                    }
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(46.dp)
+            ) {
+                Text(
+                    text = "${over.runsInOver}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
                     color = ext.gold
                 )
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                over.ballChips.forEach { chip ->
-                    BallChipBadge(chip)
-                }
+                Text(
+                    text = if (over.runsInOver == 1) "Run" else "Runs",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.lavender
+                )
             }
         }
     }
@@ -447,14 +488,19 @@ private fun OverTimelineCard(
 @Composable
 fun BallChipBadge(chip: String) {
     val ext = LocalSrplColors.current
+    val displayText = if (chip == "0") "•" else chip
     val bg: Color
     val fg: Color
     when {
-        chip.contains("W") && !chip.startsWith("WD") -> {
+        chip.contains("W") && chip != "WD" && !chip.startsWith("WD+") -> {
             bg = ext.badRed
             fg = Color.White
         }
-        chip == "4" || chip == "6" -> {
+        chip == "WD+W" || chip == "NB+W" -> {
+            bg = ext.badRed
+            fg = Color.White
+        }
+        chip == "4" || chip == "6" || chip.endsWith("+4") || chip.endsWith("+6") -> {
             bg = ext.gold
             fg = MaterialTheme.colorScheme.onPrimary
         }
@@ -475,7 +521,7 @@ fun BallChipBadge(chip: String) {
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = chip,
+            text = displayText,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.ExtraBold,
             color = fg

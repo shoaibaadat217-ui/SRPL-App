@@ -87,7 +87,7 @@ fun LeaderboardScreen(
     val ext = LocalSrplColors.current
     val board = uiState.leaderboard
 
-    var selectedCategory by rememberSaveable { mutableIntStateOf(0) } // 0=Batsmen, 1=Bowlers, 2=Complete Data
+    var selectedCategory by rememberSaveable { mutableIntStateOf(0) } // 0=Batsmen, 1=Bowlers, 2=Fielders, 3=Complete Data
     var selectedTeamFilter by rememberSaveable { mutableStateOf("ALL") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showAllRoster by rememberSaveable { mutableStateOf(false) }
@@ -105,6 +105,12 @@ fun LeaderboardScreen(
                     .thenBy { if (it.bowlInnings > 0) it.economy else 999.0 }
                     .thenBy { it.name }
             ) else board.topBowlers
+            2 -> if (showAllRoster) board.allPlayers.sortedWith(
+                compareByDescending<PlayerLeaderboardEntry> { it.totalFieldingDismissals }
+                    .thenByDescending { it.catches }
+                    .thenByDescending { it.directHits }
+                    .thenBy { it.name }
+            ) else board.topFielders
             else -> if (showAllRoster || board.topMvp.isEmpty()) board.allPlayers else board.topMvp
         }
     }
@@ -200,6 +206,18 @@ fun LeaderboardScreen(
                     )
                 }
 
+                LeaderSpotlightCard(
+                    badge = "BEST FIELDER (SAFE HANDS)",
+                    accent = Color(0xFF4FC3F7),
+                    player = board.bestFielder,
+                    primaryStat = board.bestFielder?.let { "${it.totalFieldingDismissals} Dismissals" } ?: "—",
+                    secondaryStat = board.bestFielder?.let {
+                        "${it.catches} Catch · ${it.runOuts} Run Out (${it.directHits} Direct Hit) · ${it.stumpings} St"
+                    } ?: "Catches, Run Outs & Stumpings sync live",
+                    onClick = { board.bestFielder?.let { selectedPlayer = it } },
+                    modifier = Modifier.fillMaxWidth().testTag("spotlight_best_fielder")
+                )
+
                 board.mvpLeader?.let { mvp ->
                     Card(
                         shape = RoundedCornerShape(14.dp),
@@ -288,11 +306,11 @@ fun LeaderboardScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    listOf("Batsmen", "Bowlers", "Complete Data").forEachIndexed { idx, title ->
+                    listOf("Batsmen", "Bowlers", "Fielders", "All Data").forEachIndexed { idx, title ->
                         SegmentedButton(
                             selected = selectedCategory == idx,
                             onClick = { selectedCategory = idx },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3),
+                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = 4),
                             colors = SegmentedButtonDefaults.colors(
                                 activeContainerColor = ext.gold,
                                 activeContentColor = MaterialTheme.colorScheme.onPrimary,
@@ -425,6 +443,14 @@ fun LeaderboardScreen(
                                 HeaderText("W", Modifier.weight(0.55f))
                                 HeaderText("Eco", Modifier.weight(0.75f))
                                 HeaderText("Best", Modifier.weight(0.7f))
+                            }
+                            2 -> {
+                                HeaderText("M", Modifier.weight(0.45f))
+                                HeaderText("C", Modifier.weight(0.55f))
+                                HeaderText("RO", Modifier.weight(0.55f))
+                                HeaderText("St", Modifier.weight(0.5f))
+                                HeaderText("DH", Modifier.weight(0.5f))
+                                HeaderText("Tot", Modifier.weight(0.65f))
                             }
                             else -> {
                                 HeaderText("M", Modifier.weight(0.45f))
@@ -699,6 +725,14 @@ private fun PlayerLeaderboardRowCard(
                     StatCell(CricketScorerEngine.formatDecimal(player.economy), Modifier.weight(0.75f))
                     StatCell(player.bestBowlingDisplay, Modifier.weight(0.7f), highlight = ext.gold)
                 }
+                2 -> {
+                    StatCell("${player.matchesPlayed}", Modifier.weight(0.45f))
+                    StatCell("${player.catches}", Modifier.weight(0.55f), highlight = Color(0xFF4FC3F7), bold = true)
+                    StatCell("${player.runOuts}", Modifier.weight(0.55f))
+                    StatCell("${player.stumpings}", Modifier.weight(0.5f))
+                    StatCell("${player.directHits}", Modifier.weight(0.5f), highlight = ext.gold)
+                    StatCell("${player.totalFieldingDismissals}", Modifier.weight(0.65f), highlight = ext.okMint, bold = true)
+                }
                 else -> {
                     StatCell("${player.matchesPlayed}", Modifier.weight(0.45f))
                     StatCell("${player.runs}", Modifier.weight(0.6f), highlight = ext.gold)
@@ -807,6 +841,7 @@ private fun PlayerCareerDialog(
                 // Fielding & Awards Block
                 CareerSectionCard(title = "FIELDING & MVP") {
                     CareerStatRow("Catches / Run Outs / St", "${player.catches} / ${player.runOuts} / ${player.stumpings}")
+                    CareerStatRow("Direct Hits", "${player.directHits}")
                     CareerStatRow("Man of the Match", "${player.motmCount} ⭐")
                     CareerStatRow("Total MVP Points", "${player.mvpPoints} pts", highlight = ext.gold)
                 }

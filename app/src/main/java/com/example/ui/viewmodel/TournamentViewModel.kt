@@ -274,7 +274,9 @@ class TournamentViewModel(
         dismissalType: DismissalType? = null,
         outBatter: String? = null,
         fielder: String = "",
-        nextBatter: String? = null
+        nextBatter: String? = null,
+        fielder2: String = "",
+        isDirectHit: Boolean = false
     ) {
         val existing = uiState.value.scoredMatches[matchId] ?: return
         val isInn1 = existing.phase == MatchPhase.INNINGS_1
@@ -300,6 +302,8 @@ class TournamentViewModel(
             dismissalType = dismissalType,
             outBatter = outBatter,
             fielder = fielder,
+            fielder2 = fielder2,
+            isDirectHit = isDirectHit,
             nextBatter = nextBatter
         )
         val updatedSetup = setup.copy(

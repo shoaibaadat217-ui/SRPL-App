@@ -243,6 +243,8 @@ class LiveMatchRepository(
             "dismissalType" to dismissalType?.name,
             "outBatter" to outBatter?.take(80),
             "fielder" to fielder.take(80),
+            "fielder2" to fielder2.take(80),
+            "isDirectHit" to isDirectHit,
             "nextBatter" to nextBatter?.take(80),
             "manualStrikeSwapAfter" to manualStrikeSwapAfter
         )
@@ -312,6 +314,8 @@ class LiveMatchRepository(
             },
             outBatter = map["outBatter"] as? String,
             fielder = map["fielder"] as? String ?: "",
+            fielder2 = map["fielder2"] as? String ?: "",
+            isDirectHit = map["isDirectHit"] as? Boolean ?: false,
             nextBatter = map["nextBatter"] as? String,
             manualStrikeSwapAfter = map["manualStrikeSwapAfter"] as? Boolean ?: false
         )

@@ -48,6 +48,8 @@ data class BallEvent(
     val dismissalType: DismissalType? = null,
     val outBatter: String? = null,
     val fielder: String = "",
+    val fielder2: String = "",
+    val isDirectHit: Boolean = false,
     val nextBatter: String? = null,
     val manualStrikeSwapAfter: Boolean = false
 )
@@ -122,7 +124,9 @@ data class OverSummaryLine(
     val bowlerName: String,
     val ballChips: List<String>,
     val runsInOver: Int,
-    val wicketsInOver: Int
+    val wicketsInOver: Int,
+    val facedBy: List<String> = emptyList(),
+    val scoreAfterOver: String = ""
 )
 
 data class InningsComputedSummary(
@@ -145,7 +149,11 @@ data class InningsComputedSummary(
     val currentBowler: String,
     val needsNewBowler: Boolean,
     val isComplete: Boolean,
-    val currentOverChips: List<String>
+    val currentOverChips: List<String>,
+    val isHattrickBall: Boolean = false,
+    val isHattrickCompleted: Boolean = false,
+    val hattrickBowler: String = "",
+    val lastBall: BallEvent? = null
 ) {
     val oversDisplay: String
         get() = "${legalBalls / 6}.${legalBalls % 6}"
@@ -213,6 +221,7 @@ data class PlayerLeaderboardEntry(
     val catches: Int = 0,
     val runOuts: Int = 0,
     val stumpings: Int = 0,
+    val directHits: Int = 0,
     val motmCount: Int = 0,
     // Impact & Match Log
     val mvpPoints: Int = 0,
@@ -253,9 +262,11 @@ data class TournamentLeaderboardState(
     val allPlayers: List<PlayerLeaderboardEntry> = emptyList(),
     val topBatsmen: List<PlayerLeaderboardEntry> = emptyList(),
     val topBowlers: List<PlayerLeaderboardEntry> = emptyList(),
+    val topFielders: List<PlayerLeaderboardEntry> = emptyList(),
     val topMvp: List<PlayerLeaderboardEntry> = emptyList(),
     val bestBatsman: PlayerLeaderboardEntry? = null,
     val bestBowler: PlayerLeaderboardEntry? = null,
+    val bestFielder: PlayerLeaderboardEntry? = null,
     val mvpLeader: PlayerLeaderboardEntry? = null,
     val totalTournamentRuns: Int = 0,
     val totalTournamentWickets: Int = 0,
