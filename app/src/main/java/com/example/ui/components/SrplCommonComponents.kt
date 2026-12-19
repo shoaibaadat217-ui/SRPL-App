@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -52,8 +53,13 @@ import com.example.util.SrplFormatters
 
 fun resolvePhotoKey(playerName: String, photoMap: Map<String, String>): String {
     val norm = CricketScorerEngine.normalizePlayerName(playerName)
-    return photoMap[norm]?.takeIf { it.isNotBlank() }
-        ?: SrplSeedData.manualPhoto[norm].orEmpty()
+    if (norm.isBlank()) return ""
+    SrplSeedData.manualPhoto[norm]?.let { return it }
+    photoMap[norm]?.takeIf { it.isNotBlank() }?.let { return it }
+    for ((k, v) in photoMap) {
+        if (k.length >= 4 && v.isNotBlank() && (norm.startsWith(k) || k.startsWith(norm))) return v
+    }
+    return ""
 }
 
 @Composable
@@ -86,7 +92,7 @@ fun PlayerAvatarCircle(
                 model = currentModel,
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
+                alignment = BiasAlignment(0f, -0.45f),
                 onError = {
                     if (!triedFallback && driveFallback != null && currentModel != driveFallback) {
                         triedFallback = true
@@ -190,7 +196,9 @@ fun PlayerPhotoBox(
     driveFallbackUrl: String?,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
-    initialsSizeSp: Float = 28f
+    initialsSizeSp: Float = 28f,
+    contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = BiasAlignment(0f, -0.45f)
 ) {
     val ext = LocalSrplColors.current
     var currentModel by remember(photoId, assetModel) { mutableStateOf(assetModel) }
@@ -207,8 +215,8 @@ fun PlayerPhotoBox(
             AsyncImage(
                 model = currentModel,
                 contentDescription = stringResource(R.string.cd_player_photo),
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
+                contentScale = contentScale,
+                alignment = alignment,
                 onError = {
                     if (!triedFallback && driveFallbackUrl != null && currentModel != driveFallbackUrl) {
                         triedFallback = true

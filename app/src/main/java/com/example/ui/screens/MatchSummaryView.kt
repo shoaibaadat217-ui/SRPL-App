@@ -36,9 +36,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -240,9 +243,25 @@ private fun MatchHeroPhotoCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(260.dp)
+                    .height(290.dp)
                     .background(ext.inputBg)
             ) {
+                if (photoId.isNotBlank()) {
+                    PlayerPhotoBox(
+                        name = card.playerName,
+                        photoId = photoId,
+                        assetModel = localModel,
+                        driveFallbackUrl = driveFallback,
+                        cornerRadius = 0.dp,
+                        initialsSizeSp = 64f,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(18.dp)
+                            .alpha(0.45f)
+                    )
+                }
                 PlayerPhotoBox(
                     name = card.playerName,
                     photoId = photoId,
@@ -250,6 +269,8 @@ private fun MatchHeroPhotoCard(
                     driveFallbackUrl = driveFallback,
                     cornerRadius = 0.dp,
                     initialsSizeSp = 64f,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.BottomCenter,
                     modifier = Modifier.fillMaxSize()
                 )
 
