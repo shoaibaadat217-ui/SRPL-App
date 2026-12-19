@@ -153,7 +153,9 @@ data class InningsComputedSummary(
     val isHattrickBall: Boolean = false,
     val isHattrickCompleted: Boolean = false,
     val hattrickBowler: String = "",
-    val lastBall: BallEvent? = null
+    val lastBall: BallEvent? = null,
+    val lastBallOutBatterRuns: Int? = null,
+    val lastBallOutBatterBalls: Int? = null
 ) {
     val oversDisplay: String
         get() = "${legalBalls / 6}.${legalBalls % 6}"
@@ -276,3 +278,35 @@ data class TournamentLeaderboardState(
     val completedMatchesCount: Int = 0
 )
 
+enum class MatchHeroRole(val label: String, val ctaLabel: String) {
+    PLAYER_OF_THE_MATCH("Player of the match", "Congratulate"),
+    BEST_BATTER("Best batter", "Congratulate"),
+    BEST_BOWLER("Best bowler", "Congratulate"),
+    BEST_FIELDER("Best fielder", "Congratulate"),
+    FIGHTER_OF_THE_MATCH("Fighter of the match", "Show respect")
+}
+
+data class MatchHeroCard(
+    val role: MatchHeroRole,
+    val playerName: String,
+    val teamName: String,
+    val statsLine: String,
+    val mvpPoints: Int,
+    val isManualOverride: Boolean = false
+)
+
+data class MatchHeroesSummary(
+    val playerOfTheMatch: MatchHeroCard? = null,
+    val bestBatter: MatchHeroCard? = null,
+    val bestBowler: MatchHeroCard? = null,
+    val bestFielder: MatchHeroCard? = null,
+    val fighterOfTheMatch: MatchHeroCard? = null
+) {
+    fun orderedCards(): List<MatchHeroCard> = listOfNotNull(
+        playerOfTheMatch,
+        bestBatter,
+        bestBowler,
+        bestFielder,
+        fighterOfTheMatch
+    )
+}

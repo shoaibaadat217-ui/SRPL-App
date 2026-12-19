@@ -45,8 +45,68 @@ import coil3.compose.AsyncImage
 import com.example.R
 import com.example.data.model.shortTeamName
 import com.example.data.model.teamColorFor
+import com.example.data.seed.SrplSeedData
 import com.example.ui.theme.LocalSrplColors
+import com.example.util.CricketScorerEngine
 import com.example.util.SrplFormatters
+
+fun resolvePhotoKey(playerName: String, photoMap: Map<String, String>): String {
+    val norm = CricketScorerEngine.normalizePlayerName(playerName)
+    return photoMap[norm]?.takeIf { it.isNotBlank() }
+        ?: SrplSeedData.manualPhoto[norm].orEmpty()
+}
+
+@Composable
+fun PlayerAvatarCircle(
+    name: String,
+    photoId: String,
+    size: Dp = 28.dp,
+    borderColor: Color = LocalSrplColors.current.gold.copy(alpha = 0.7f),
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalSrplColors.current
+    val cleanId = photoId.trim()
+    val localModel = if (cleanId.isNotBlank()) "file:///android_asset/photos/$cleanId.jpg" else null
+    val driveFallback = if (cleanId.isNotBlank()) "https://drive.google.com/thumbnail?id=$cleanId&sz=w400" else null
+
+    var currentModel by remember(cleanId) { mutableStateOf<String?>(localModel) }
+    var triedFallback by remember(cleanId) { mutableStateOf(false) }
+    var showInitials by remember(cleanId) { mutableStateOf(localModel == null) }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(ext.inputBg)
+            .border(1.dp, borderColor, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!showInitials && currentModel != null) {
+            AsyncImage(
+                model = currentModel,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                onError = {
+                    if (!triedFallback && driveFallback != null && currentModel != driveFallback) {
+                        triedFallback = true
+                        currentModel = driveFallback
+                    } else {
+                        showInitials = true
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = SrplFormatters.initials(CricketScorerEngine.displayPlayerName(name)),
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = (size.value * 0.36f).sp,
+                color = ext.gold
+            )
+        }
+    }
+}
 
 @Composable
 fun SectionHeader(
@@ -148,6 +208,7 @@ fun PlayerPhotoBox(
                 model = currentModel,
                 contentDescription = stringResource(R.string.cd_player_photo),
                 contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
                 onError = {
                     if (!triedFallback && driveFallbackUrl != null && currentModel != driveFallbackUrl) {
                         triedFallback = true

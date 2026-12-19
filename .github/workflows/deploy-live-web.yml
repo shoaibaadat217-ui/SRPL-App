@@ -34,8 +34,10 @@ jobs:
           cp web/index.html _site/index.html
           [ -f logo.png ] && cp logo.png _site/logo.png || true
           [ -f upi-qr.jpg ] && cp upi-qr.jpg _site/upi-qr.jpg || true
+          [ -f web/crying-duck.jpg ] && cp web/crying-duck.jpg _site/crying-duck.jpg || true
           [ -d logos ] && cp -r logos _site/logos || true
           [ -d qr ] && cp -r qr _site/qr || true
+          [ -d photos ] && cp -r photos _site/photos || true
 
           python3 - <<'PY'
           import json, os, re

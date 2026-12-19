@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Scoreboard
@@ -78,7 +79,8 @@ fun FixturesScreen(
     onRefresh: () -> Unit,
     onOpenMatchCenter: (Int) -> Unit,
     contentPadding: PaddingValues,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSignOut: (() -> Unit)? = null
 ) {
     val ext = LocalSrplColors.current
     var subTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Fixtures, 1 = Points Table
@@ -151,22 +153,36 @@ fun FixturesScreen(
                     SectionHeader(
                         title = "Fixtures (4 Over Ki League)",
                         trailing = {
-                            IconButton(
-                                onClick = onRefresh,
-                                modifier = Modifier.testTag("refresh_fixtures_button")
-                            ) {
-                                if (uiState.isRefreshing) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        color = ext.gold,
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Refresh,
-                                        contentDescription = "Refresh fixtures",
-                                        tint = ext.gold
-                                    )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = onRefresh,
+                                    modifier = Modifier.testTag("refresh_fixtures_button")
+                                ) {
+                                    if (uiState.isRefreshing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = ext.gold,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = "Refresh fixtures",
+                                            tint = ext.gold
+                                        )
+                                    }
+                                }
+                                if (onSignOut != null) {
+                                    IconButton(
+                                        onClick = onSignOut,
+                                        modifier = Modifier.testTag("sign_out_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                                            contentDescription = "Sign out",
+                                            tint = ext.lavender
+                                        )
+                                    }
                                 }
                             }
                         }

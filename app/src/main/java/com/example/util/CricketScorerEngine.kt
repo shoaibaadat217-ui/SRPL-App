@@ -1,5 +1,6 @@
 package com.example.util
 
+import com.example.data.model.AuctionPlayer
 import com.example.data.model.BallEvent
 import com.example.data.model.BatterComputedLine
 import com.example.data.model.BowlerComputedLine
@@ -9,6 +10,9 @@ import com.example.data.model.FallOfWicketLine
 import com.example.data.model.FixtureMatch
 import com.example.data.model.InningsComputedSummary
 import com.example.data.model.InningsSetup
+import com.example.data.model.MatchHeroCard
+import com.example.data.model.MatchHeroRole
+import com.example.data.model.MatchHeroesSummary
 import com.example.data.model.MatchPhase
 import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.OverSummaryLine
@@ -16,6 +20,7 @@ import com.example.data.model.PlayerLeaderboardEntry
 import com.example.data.model.PlayerMatchStatLine
 import com.example.data.model.TeamInfo
 import com.example.data.model.TournamentLeaderboardState
+import com.example.data.model.sameTeam
 import com.example.data.model.shortTeamName
 import com.example.data.seed.SrplSeedData
 import java.util.Locale
@@ -92,8 +97,12 @@ object CricketScorerEngine {
         var needsNewBowler = false
         val bowlerStreak = mutableMapOf<String, Int>()
         var lastBallWasHattrick = false
+        var lastBallOutRuns: Int? = null
+        var lastBallOutBalls: Int? = null
 
         setup.balls.forEach { ball ->
+            lastBallOutRuns = null
+            lastBallOutBalls = null
             val currentOverIdx = (legalBalls / 6) + 1
             val overBucket = overMap.getOrPut(currentOverIdx) {
                 MutableOver(currentOverIdx, ball.bowler)
@@ -161,6 +170,8 @@ object CricketScorerEngine {
                 val bOut = ensureBatter(dismissed)
                 bOut.isOut = true
                 bOut.dismissalText = formatDismissal(ball)
+                lastBallOutRuns = bOut.runs
+                lastBallOutBalls = bOut.balls
                 if (ball.dismissalType?.creditedToBowler == true) {
                     bBowler.wickets += 1
                 }
@@ -310,7 +321,9 @@ object CricketScorerEngine {
             isHattrickBall = isHattrickBall,
             isHattrickCompleted = lastBallWasHattrick,
             hattrickBowler = hattrickBowler,
-            lastBall = setup.balls.lastOrNull()
+            lastBall = setup.balls.lastOrNull(),
+            lastBallOutBatterRuns = lastBallOutRuns,
+            lastBallOutBatterBalls = lastBallOutBalls
         )
     }
 
@@ -420,10 +433,238 @@ object CricketScorerEngine {
     fun displayPlayerName(raw: String): String =
         raw.replace(Regex("\\s*\\(C\\)\\s*$", RegexOption.IGNORE_CASE), "").trim()
 
+    fun buildPlayerPhotoMap(auctionPlayers: List<AuctionPlayer>): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        SrplSeedData.manualPhoto.forEach { (k, v) ->
+            map[normalizePlayerName(k)] = v
+        }
+        auctionPlayers.forEach { p ->
+            if (p.photo.isNotBlank()) {
+                val key = normalizePlayerName(p.name)
+                if (!SrplSeedData.manualPhoto.containsKey(key)) {
+                    map[key] = p.photo
+                }
+            }
+        }
+        return map
+    }
+
+    fun computeMatchHeroes(record: MatchScorecardRecord): MatchHeroesSummary {
+        val inn1 = record.innings1 ?: return MatchHeroesSummary()
+        val s1 = computeInnings(inn1, record.maxOvers)
+        val s2 = record.innings2?.let { computeInnings(it, record.maxOvers, s1.totalRuns + 1) }
+
+        data class MatchHeroAccum(
+            val key: String,
+            val name: String,
+            var teamFull: String,
+            var didBat: Boolean = false,
+            var runs: Int = 0,
+            var balls: Int = 0,
+            var fours: Int = 0,
+            var sixes: Int = 0,
+            var wasOut: Boolean = false,
+            var didBowl: Boolean = false,
+            var bowlLegalBalls: Int = 0,
+            var maidens: Int = 0,
+            var runsConceded: Int = 0,
+            var wickets: Int = 0,
+            var catches: Int = 0,
+            var runOuts: Int = 0,
+            var stumpings: Int = 0,
+            var directHits: Int = 0
+        ) {
+            val strikeRate: Double get() = if (balls == 0) 0.0 else (runs * 100.0) / balls
+            val economy: Double get() = if (bowlLegalBalls == 0) 0.0 else (runsConceded * 6.0) / bowlLegalBalls
+            val oversDisplay: String get() = "${bowlLegalBalls / 6}.${bowlLegalBalls % 6}"
+            val fieldingTotal: Int get() = catches + runOuts + stumpings
+            val mvp: Int get() = runs + fours + (sixes * 2) + (wickets * 20) + (maidens * 10) +
+                (fieldingTotal * 8) + (directHits * 4)
+
+            fun batStatsLine(): String {
+                val star = if (!wasOut) "*" else ""
+                return "$runs$star($balls)  ${fours} 4s  ${sixes} 6s"
+            }
+
+            fun bowlStatsLine(): String =
+                "$oversDisplay-$maidens-$runsConceded-$wickets"
+
+            fun fieldStatsLine(): String = buildString {
+                append("${catches}C · ${runOuts}RO")
+                if (directHits > 0) append(" ($directHits DH)")
+                append(" · ${stumpings}St")
+            }
+
+            fun combinedStatsLine(): String = when {
+                didBat && didBowl -> "$runs${if (!wasOut) "*" else ""}($balls) · $oversDisplay-$maidens-$runsConceded-$wickets"
+                didBat -> batStatsLine()
+                didBowl -> bowlStatsLine()
+                fieldingTotal > 0 -> fieldStatsLine()
+                else -> "SRPL Season 4"
+            }
+        }
+
+        val accums = linkedMapOf<String, MatchHeroAccum>()
+        fun ensure(raw: String, teamFull: String): MatchHeroAccum {
+            val clean = displayPlayerName(raw).ifBlank { raw.trim() }
+            val key = normalizePlayerName(clean)
+            return accums.getOrPut(key) { MatchHeroAccum(key, clean, teamFull) }.also {
+                if (it.teamFull.isBlank() && teamFull.isNotBlank()) it.teamFull = teamFull
+            }
+        }
+
+        fun consume(setup: InningsSetup, summary: InningsComputedSummary) {
+            summary.batOrder.forEach { b ->
+                val a = ensure(b.name, summary.battingTeam)
+                a.didBat = true
+                a.runs += b.runs
+                a.balls += b.balls
+                a.fours += b.fours
+                a.sixes += b.sixes
+                a.wasOut = b.isOut
+            }
+            summary.bowlOrder.forEach { bw ->
+                val a = ensure(bw.name, summary.bowlingTeam)
+                a.didBowl = true
+                a.bowlLegalBalls += bw.legalBalls
+                a.maidens += bw.maidens
+                a.runsConceded += bw.runsConceded
+                a.wickets += bw.wickets
+            }
+            setup.balls.forEach { ball ->
+                if (ball.isWicket) {
+                    when (ball.dismissalType) {
+                        DismissalType.CAUGHT -> {
+                            val catcher = ball.fielder.trim().ifBlank { ball.bowler }
+                            ensure(catcher, summary.bowlingTeam).catches += 1
+                        }
+                        DismissalType.RUN_OUT -> {
+                            if (ball.fielder.isNotBlank()) {
+                                val t = ensure(ball.fielder, summary.bowlingTeam)
+                                t.runOuts += 1
+                                if (ball.isDirectHit) t.directHits += 1
+                            }
+                            if (!ball.isDirectHit && ball.fielder2.isNotBlank() &&
+                                normalizePlayerName(ball.fielder2) != normalizePlayerName(ball.fielder)
+                            ) {
+                                ensure(ball.fielder2, summary.bowlingTeam).runOuts += 1
+                            }
+                        }
+                        DismissalType.STUMPED -> {
+                            if (ball.fielder.isNotBlank()) {
+                                ensure(ball.fielder, summary.bowlingTeam).stumpings += 1
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+
+        consume(inn1, s1)
+        if (record.innings2 != null && s2 != null) {
+            consume(record.innings2, s2)
+        }
+
+        val all = accums.values.toList()
+        if (all.isEmpty()) return MatchHeroesSummary()
+
+        val sortedMvp = all.sortedWith(
+            compareByDescending<MatchHeroAccum> { it.mvp }
+                .thenByDescending { it.runs }
+                .thenByDescending { it.wickets }
+        )
+
+        val manualKey = normalizePlayerName(record.manOfTheMatch)
+        val manualMatch = if (manualKey.isNotBlank()) all.find { it.key == manualKey } else null
+        val potmAccum = manualMatch ?: sortedMvp.firstOrNull()
+
+        val bestBatAccum = all.filter { it.didBat && (it.runs > 0 || it.balls > 0) }
+            .sortedWith(
+                compareByDescending<MatchHeroAccum> { it.runs }
+                    .thenByDescending { it.strikeRate }
+                    .thenByDescending { it.sixes }
+            ).firstOrNull()
+
+        val bestBowlAccum = all.filter { it.didBowl && (it.wickets > 0 || it.bowlLegalBalls > 0) }
+            .sortedWith(
+                compareByDescending<MatchHeroAccum> { it.wickets }
+                    .thenBy { it.economy }
+                    .thenBy { it.runsConceded }
+            ).firstOrNull()
+
+        val bestFieldAccum = all.filter { it.fieldingTotal > 0 }
+            .sortedWith(
+                compareByDescending<MatchHeroAccum> { it.fieldingTotal }
+                    .thenByDescending { it.catches }
+                    .thenByDescending { it.directHits }
+                    .thenByDescending { it.runOuts }
+            ).firstOrNull()
+
+        val fighterAccum = if (record.winnerTeam.isNotBlank()) {
+            sortedMvp.firstOrNull { it.teamFull.isNotBlank() && !sameTeam(it.teamFull, record.winnerTeam) }
+        } else {
+            val topTeam = potmAccum?.teamFull.orEmpty()
+            if (topTeam.isNotBlank()) {
+                sortedMvp.firstOrNull { it.teamFull.isNotBlank() && !sameTeam(it.teamFull, topTeam) }
+            } else null
+        }
+
+        return MatchHeroesSummary(
+            playerOfTheMatch = potmAccum?.let {
+                MatchHeroCard(
+                    role = MatchHeroRole.PLAYER_OF_THE_MATCH,
+                    playerName = it.name,
+                    teamName = it.teamFull,
+                    statsLine = it.combinedStatsLine(),
+                    mvpPoints = it.mvp,
+                    isManualOverride = manualMatch != null
+                )
+            },
+            bestBatter = bestBatAccum?.let {
+                MatchHeroCard(
+                    role = MatchHeroRole.BEST_BATTER,
+                    playerName = it.name,
+                    teamName = it.teamFull,
+                    statsLine = it.batStatsLine(),
+                    mvpPoints = it.mvp
+                )
+            },
+            bestBowler = bestBowlAccum?.let {
+                MatchHeroCard(
+                    role = MatchHeroRole.BEST_BOWLER,
+                    playerName = it.name,
+                    teamName = it.teamFull,
+                    statsLine = it.bowlStatsLine(),
+                    mvpPoints = it.mvp
+                )
+            },
+            bestFielder = bestFieldAccum?.let {
+                MatchHeroCard(
+                    role = MatchHeroRole.BEST_FIELDER,
+                    playerName = it.name,
+                    teamName = it.teamFull,
+                    statsLine = it.fieldStatsLine(),
+                    mvpPoints = it.mvp
+                )
+            },
+            fighterOfTheMatch = fighterAccum?.let {
+                MatchHeroCard(
+                    role = MatchHeroRole.FIGHTER_OF_THE_MATCH,
+                    playerName = it.name,
+                    teamName = it.teamFull,
+                    statsLine = it.combinedStatsLine(),
+                    mvpPoints = it.mvp
+                )
+            }
+        )
+    }
+
     fun computeTournamentLeaderboard(
         teams: List<TeamInfo>,
         matches: List<FixtureMatch>,
-        scoredMatches: Map<String, MatchScorecardRecord>
+        scoredMatches: Map<String, MatchScorecardRecord>,
+        photoOverrides: Map<String, String> = emptyMap()
     ): TournamentLeaderboardState {
         val players = linkedMapOf<String, MutablePlayerAccum>()
 
@@ -436,7 +677,7 @@ object CricketScorerEngine {
             val cleanName = displayPlayerName(rawName).ifBlank { rawName.trim() }
             val key = normalizePlayerName(cleanName)
             val shortT = if (teamFull.isNotBlank()) shortTeamName(teamFull) else ""
-            val photoKey = SrplSeedData.manualPhoto[key] ?: ""
+            val photoKey = SrplSeedData.manualPhoto[key] ?: photoOverrides[key] ?: ""
             val existing = players[key]
             if (existing != null) {
                 if (existing.teamName.isBlank() && shortT.isNotBlank()) {

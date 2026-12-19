@@ -54,7 +54,9 @@ import com.example.data.model.FixtureMatch
 import com.example.data.model.MatchPhase
 import com.example.data.model.TeamInfo
 import com.example.data.model.shortTeamName
+import com.example.ui.components.PlayerAvatarCircle
 import com.example.ui.components.TeamLogoImage
+import com.example.ui.components.resolvePhotoKey
 import com.example.ui.theme.LocalSrplColors
 import com.example.ui.viewmodel.TournamentUiState
 import com.example.ui.viewmodel.TournamentViewModel
@@ -75,7 +77,7 @@ fun MatchCenterScreen(
     val record = uiState.scoredMatches[matchId]
     val canEdit = viewModel.canEditMatch(record)
 
-    var selectedTab by rememberSaveable(matchId) { mutableIntStateOf(0) } // 0=Live, 1=Scorecard, 2=Overs
+    var selectedTab by rememberSaveable(matchId) { mutableIntStateOf(0) } // 0=Live, 1=Summary, 2=Scorecard, 3=Overs
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -179,7 +181,7 @@ fun MatchCenterScreen(
                 )
             }
         ) {
-            listOf("Live", "Scorecard", "Overs").forEachIndexed { idx, title ->
+            listOf("Live", "Summary", "Scorecard", "Overs").forEachIndexed { idx, title ->
                 Tab(
                     selected = selectedTab == idx,
                     onClick = { selectedTab = idx },
@@ -187,7 +189,9 @@ fun MatchCenterScreen(
                         Text(
                             text = title,
                             fontWeight = if (selectedTab == idx) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selectedTab == idx) ext.gold else ext.lavender
+                            color = if (selectedTab == idx) ext.gold else ext.lavender,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 )
@@ -218,13 +222,15 @@ fun MatchCenterScreen(
                     } else {
                         MatchUpcomingViewerCard(
                             fixture = fixture,
-                            allTeams = uiState.teams
+                            allTeams = uiState.teams,
+                            playerPhotosByKey = uiState.playerPhotosByKey
                         )
                     }
                 } else {
                     LiveScorerView(
                         record = record,
                         allTeams = uiState.teams,
+                        playerPhotosByKey = uiState.playerPhotosByKey,
                         canEdit = canEdit,
                         isAdmin = uiState.isTournamentAdmin,
                         onTakeOverScoring = { viewModel.takeOverMatchScoring(matchId) },
@@ -242,8 +248,9 @@ fun MatchCenterScreen(
                     )
                 }
             }
-            1 -> ScorecardTabView(record = record, allTeams = uiState.teams)
-            2 -> OversTabView(record = record)
+            1 -> MatchSummaryTabView(record = record, playerPhotosByKey = uiState.playerPhotosByKey)
+            2 -> ScorecardTabView(record = record, allTeams = uiState.teams, playerPhotosByKey = uiState.playerPhotosByKey)
+            3 -> OversTabView(record = record, playerPhotosByKey = uiState.playerPhotosByKey)
         }
     }
 
@@ -268,7 +275,8 @@ fun MatchCenterScreen(
 @Composable
 private fun MatchUpcomingViewerCard(
     fixture: FixtureMatch?,
-    allTeams: List<TeamInfo>
+    allTeams: List<TeamInfo>,
+    playerPhotosByKey: Map<String, String>
 ) {
     val ext = LocalSrplColors.current
     val teamA = fixture?.teamA.orEmpty()
@@ -354,16 +362,38 @@ private fun MatchUpcomingViewerCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(shortTeamName(teamA), style = MaterialTheme.typography.titleSmall, color = ext.gold)
-                        squadA.forEachIndexed { i, p ->
-                            Text("${i + 1}. $p", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        squadA.forEach { p ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                PlayerAvatarCircle(
+                                    name = p,
+                                    photoId = resolvePhotoKey(p, playerPhotosByKey),
+                                    size = 22.dp,
+                                    borderColor = ext.gold.copy(alpha = 0.6f)
+                                )
+                                Text(p, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(shortTeamName(teamB), style = MaterialTheme.typography.titleSmall, color = ext.gold)
-                        squadB.forEachIndexed { i, p ->
-                            Text("${i + 1}. $p", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        squadB.forEach { p ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                PlayerAvatarCircle(
+                                    name = p,
+                                    photoId = resolvePhotoKey(p, playerPhotosByKey),
+                                    size = 22.dp,
+                                    borderColor = ext.gold.copy(alpha = 0.6f)
+                                )
+                                Text(p, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }

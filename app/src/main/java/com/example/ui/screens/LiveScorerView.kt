@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -55,14 +58,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.model.DismissalType
 import com.example.data.model.ExtraType
 import com.example.data.model.MatchPhase
@@ -71,7 +80,9 @@ import com.example.data.model.TeamInfo
 import com.example.data.model.shortTeamName
 import com.example.ui.components.GoldOutlinedButton
 import com.example.ui.components.GoldPrimaryButton
+import com.example.ui.components.PlayerAvatarCircle
 import com.example.ui.components.TeamLogoImage
+import com.example.ui.components.resolvePhotoKey
 import com.example.ui.theme.LocalSrplColors
 import com.example.util.BallBroadcastHighlight
 import com.example.util.BroadcastHighlightsHelper
@@ -84,6 +95,7 @@ import kotlinx.coroutines.delay
 fun LiveScorerView(
     record: MatchScorecardRecord,
     allTeams: List<TeamInfo>,
+    playerPhotosByKey: Map<String, String>,
     canEdit: Boolean,
     isAdmin: Boolean,
     onTakeOverScoring: () -> Unit,
@@ -125,9 +137,21 @@ fun LiveScorerView(
     var showEndInningsConfirm by remember { mutableStateOf(false) }
     var showMotmDialog by remember { mutableStateOf(false) }
 
-    val currentHighlight = remember(activeSummary.lastBall, activeBallsCount, activeSummary.isHattrickCompleted) {
+    val currentHighlight = remember(
+        activeSummary.lastBall,
+        activeBallsCount,
+        activeSummary.isHattrickCompleted,
+        activeSummary.lastBallOutBatterRuns,
+        activeSummary.lastBallOutBatterBalls
+    ) {
         activeSummary.lastBall?.let {
-            BroadcastHighlightsHelper.buildHighlight(it, activeBallsCount, activeSummary.isHattrickCompleted)
+            BroadcastHighlightsHelper.buildHighlight(
+                ball = it,
+                ballIndex = activeBallsCount,
+                isHattrickCompleted = activeSummary.isHattrickCompleted,
+                outBatterRuns = activeSummary.lastBallOutBatterRuns,
+                outBatterBalls = activeSummary.lastBallOutBatterBalls
+            )
         }
     }
     var lastCelebratedCount by remember(record.matchId, isInn2) { mutableIntStateOf(activeBallsCount) }
@@ -136,7 +160,7 @@ fun LiveScorerView(
         if (activeBallsCount > lastCelebratedCount && currentHighlight != null) {
             flashHighlight = currentHighlight
             lastCelebratedCount = activeBallsCount
-            delay(4200L)
+            delay(if (currentHighlight.isDuck) 5000L else 4200L)
             flashHighlight = null
         } else {
             lastCelebratedCount = activeBallsCount
@@ -291,7 +315,7 @@ fun LiveScorerView(
                         color = if (isDoneHat) ext.gold else ext.badRed
                     ) {
                         Text(
-                            text = BroadcastHighlightsHelper.formatIplPlayerTag(hatBowler),
+                            text = if (isDoneHat) "HAT-TRICK!" else "2 IN 2!",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isDoneHat) Color.Black else Color.White,
@@ -302,26 +326,13 @@ fun LiveScorerView(
             }
         }
 
-        // Animated Live Event Celebration Card (on 4, 6, 1, Catch, Run Out, Wicket)
-        AnimatedVisibility(
-            visible = flashHighlight != null,
-            enter = fadeIn() + scaleIn(initialScale = 0.92f),
-            exit = fadeOut() + scaleOut(targetScale = 0.95f)
-        ) {
-            flashHighlight?.let { hl ->
-                BroadcastActionCard(
-                    highlight = hl,
-                    isHeroFlash = true,
-                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
-                )
-            }
-        }
-
-        // Persistent Last Ball Broadcast Strip when not showing the big flash
-        if (flashHighlight == null && currentHighlight != null) {
+        // Persistent Last Ball Broadcast Strip (tap to reopen popup)
+        if (currentHighlight != null) {
             BroadcastActionCard(
                 highlight = currentHighlight,
+                photoId = resolvePhotoKey(currentHighlight.playerFullName, playerPhotosByKey),
                 isHeroFlash = false,
+                onClick = { flashHighlight = currentHighlight },
                 modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
             )
         }
@@ -350,12 +361,27 @@ fun LiveScorerView(
                         color = Color.White,
                         textAlign = TextAlign.Center
                     )
-                    if (record.manOfTheMatch.isNotBlank()) {
-                        Text(
-                            text = "⭐ Man of the Match: ${record.manOfTheMatch}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = ext.gold
-                        )
+                    val autoHeroName = remember(record) {
+                        CricketScorerEngine.computeMatchHeroes(record).playerOfTheMatch?.playerName.orEmpty()
+                    }
+                    val displayMotm = record.manOfTheMatch.ifBlank { autoHeroName }
+                    if (displayMotm.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PlayerAvatarCircle(
+                                name = displayMotm,
+                                photoId = resolvePhotoKey(displayMotm, playerPhotosByKey),
+                                size = 28.dp,
+                                borderColor = ext.gold
+                            )
+                            Text(
+                                text = "⭐ Player of the Match: $displayMotm${if (record.manOfTheMatch.isBlank()) " (Auto)" else ""}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ext.gold
+                            )
+                        }
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
@@ -374,7 +400,7 @@ fun LiveScorerView(
                         )
                         if (isAdmin || (canEdit && record.manOfTheMatch.isBlank())) {
                             GoldOutlinedButton(
-                                text = if (record.manOfTheMatch.isBlank()) "Pick Man of the Match" else "Change MOTM",
+                                text = if (record.manOfTheMatch.isBlank()) "Pick MOTM" else "Change MOTM",
                                 onClick = { showMotmDialog = true }
                             )
                         }
@@ -387,10 +413,12 @@ fun LiveScorerView(
                     }
                 }
             }
-            return@Column
-        }
-
-        if (record.phase == MatchPhase.INNINGS_BREAK) {
+            MatchHeroesEmbeddedSection(
+                record = record,
+                playerPhotosByKey = playerPhotosByKey,
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+            )
+        } else if (record.phase == MatchPhase.INNINGS_BREAK) {
             Card(
                 modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -473,6 +501,7 @@ fun LiveScorerView(
 
                     BatterLiveRow(
                         name = activeSummary.currentStriker,
+                        photoId = resolvePhotoKey(activeSummary.currentStriker, playerPhotosByKey),
                         isStriker = true,
                         runs = strikerLine?.runs ?: 0,
                         balls = strikerLine?.balls ?: 0,
@@ -485,6 +514,7 @@ fun LiveScorerView(
                     )
                     BatterLiveRow(
                         name = activeSummary.currentNonStriker,
+                        photoId = resolvePhotoKey(activeSummary.currentNonStriker, playerPhotosByKey),
                         isStriker = false,
                         runs = nonStrikerLine?.runs ?: 0,
                         balls = nonStrikerLine?.balls ?: 0,
@@ -511,13 +541,25 @@ fun LiveScorerView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("BOWLER (Max 1 Over)", style = MaterialTheme.typography.labelSmall, color = ext.lavender)
-                            Text(
-                                text = activeSummary.currentBowler,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PlayerAvatarCircle(
+                                name = activeSummary.currentBowler,
+                                photoId = resolvePhotoKey(activeSummary.currentBowler, playerPhotosByKey),
+                                size = 32.dp,
+                                borderColor = ext.okMint
                             )
+                            Column {
+                                Text("BOWLER (Max 1 Over)", style = MaterialTheme.typography.labelSmall, color = ext.lavender)
+                                Text(
+                                    text = activeSummary.currentBowler,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White
+                                )
+                            }
                         }
                         if (bowlerLine != null) {
                             Text(
@@ -734,6 +776,15 @@ fun LiveScorerView(
         }
     }
 
+    // TRUE Centered Popup Overlay for 6, 4, 1/2/3, Wicket, Duck/Golden Duck & Hat-trick
+    flashHighlight?.let { hl ->
+        LiveEventPopupDialog(
+            highlight = hl,
+            photoId = resolvePhotoKey(hl.playerFullName, playerPhotosByKey),
+            onDismiss = { flashHighlight = null }
+        )
+    }
+
     // Bowler Picker Dialog (enforcing SRPL Max 1 Over per bowler)
     if (showBowlerDialog) {
         AlertDialog(
@@ -823,10 +874,18 @@ fun LiveScorerView(
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         choices.forEach { r ->
+                            val isSelected = runsSelected == r
                             FilterChip(
-                                selected = runsSelected == r,
+                                selected = isSelected,
                                 onClick = { runsSelected = r },
-                                label = { Text("+$r") }
+                                label = {
+                                    Text(
+                                        text = "+$r",
+                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                    )
+                                },
+                                colors = srplYellowChipColors(),
+                                border = srplYellowChipBorder(isSelected)
                             )
                         }
                     }
@@ -908,19 +967,25 @@ fun LiveScorerView(
                         FilterChip(
                             selected = deliveryExtra == ExtraType.NONE,
                             onClick = { deliveryExtra = ExtraType.NONE },
-                            label = { Text("Normal Ball") },
+                            label = { Text("Normal Ball", fontWeight = FontWeight.Bold) },
+                            colors = srplYellowChipColors(),
+                            border = srplYellowChipBorder(deliveryExtra == ExtraType.NONE),
                             modifier = Modifier.testTag("wicket_delivery_normal")
                         )
                         FilterChip(
                             selected = deliveryExtra == ExtraType.WIDE,
                             onClick = { deliveryExtra = ExtraType.WIDE },
-                            label = { Text("Wide (St / RO)") },
+                            label = { Text("Wide (St / RO)", fontWeight = FontWeight.Bold) },
+                            colors = srplYellowChipColors(),
+                            border = srplYellowChipBorder(deliveryExtra == ExtraType.WIDE),
                             modifier = Modifier.testTag("wicket_delivery_wide")
                         )
                         FilterChip(
                             selected = deliveryExtra == ExtraType.NO_BALL,
                             onClick = { deliveryExtra = ExtraType.NO_BALL },
-                            label = { Text("No Ball (RO Only)") },
+                            label = { Text("No Ball (RO Only)", fontWeight = FontWeight.Bold) },
+                            colors = srplYellowChipColors(),
+                            border = srplYellowChipBorder(deliveryExtra == ExtraType.NO_BALL),
                             modifier = Modifier.testTag("wicket_delivery_nb")
                         )
                     }
@@ -942,10 +1007,13 @@ fun LiveScorerView(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         allowedTypes.forEach { type ->
+                            val isSelected = effectiveDismissalType == type
                             FilterChip(
-                                selected = effectiveDismissalType == type,
+                                selected = isSelected,
                                 onClick = { dismissalType = type },
-                                label = { Text(type.label) }
+                                label = { Text(type.label, fontWeight = FontWeight.Bold) },
+                                colors = srplYellowChipColors(),
+                                border = srplYellowChipBorder(isSelected)
                             )
                         }
                     }
@@ -953,22 +1021,31 @@ fun LiveScorerView(
                     Text("Runs bhaag ke liye (completed runs)", style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0, 1, 2, 3).forEach { r ->
+                            val isSelected = completedRuns == r
                             FilterChip(
-                                selected = completedRuns == r,
+                                selected = isSelected,
                                 onClick = { completedRuns = r },
-                                label = { Text("$r") }
+                                label = { Text("$r", fontWeight = FontWeight.ExtraBold) },
+                                colors = srplYellowChipColors(),
+                                border = srplYellowChipBorder(isSelected)
                             )
                         }
                     }
 
                     if (effectiveDismissalType == DismissalType.RUN_OUT) {
                         Text("Kaun out hua?", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             listOf(activeSummary.currentStriker, activeSummary.currentNonStriker).forEach { b ->
+                                val isSelected = outBatter == b
                                 FilterChip(
-                                    selected = outBatter == b,
+                                    selected = isSelected,
                                     onClick = { outBatter = b },
-                                    label = { Text(b) }
+                                    label = { Text(b, fontWeight = FontWeight.Bold) },
+                                    colors = srplYellowChipColors(),
+                                    border = srplYellowChipBorder(isSelected)
                                 )
                             }
                         }
@@ -977,13 +1054,17 @@ fun LiveScorerView(
                             FilterChip(
                                 selected = !isDirectHit,
                                 onClick = { isDirectHit = false },
-                                label = { Text("Throw + Stump") },
+                                label = { Text("Throw + Stump", fontWeight = FontWeight.Bold) },
+                                colors = srplYellowChipColors(),
+                                border = srplYellowChipBorder(!isDirectHit),
                                 modifier = Modifier.testTag("runout_relay_chip")
                             )
                             FilterChip(
                                 selected = isDirectHit,
                                 onClick = { isDirectHit = true },
-                                label = { Text("Direct Hit") },
+                                label = { Text("Direct Hit", fontWeight = FontWeight.Bold) },
+                                colors = srplYellowChipColors(),
+                                border = srplYellowChipBorder(isDirectHit),
                                 modifier = Modifier.testTag("runout_direct_hit_chip")
                             )
                         }
@@ -1164,8 +1245,27 @@ fun LiveScorerView(
 }
 
 @Composable
+private fun srplYellowChipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = LocalSrplColors.current.gold,
+    selectedLabelColor = Color(0xFF1A063B),
+    containerColor = LocalSrplColors.current.cardInner,
+    labelColor = Color.White
+)
+
+@Composable
+private fun srplYellowChipBorder(selected: Boolean) = FilterChipDefaults.filterChipBorder(
+    enabled = true,
+    selected = selected,
+    borderColor = LocalSrplColors.current.borderPurple,
+    selectedBorderColor = LocalSrplColors.current.gold,
+    borderWidth = 1.dp,
+    selectedBorderWidth = 2.dp
+)
+
+@Composable
 private fun BatterLiveRow(
     name: String,
+    photoId: String,
     isStriker: Boolean,
     runs: Int,
     balls: Int,
@@ -1178,12 +1278,25 @@ private fun BatterLiveRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = if (isStriker) "$name *" else name,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (isStriker) ext.gold else Color.White,
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PlayerAvatarCircle(
+                name = name,
+                photoId = photoId,
+                size = 30.dp,
+                borderColor = if (isStriker) ext.gold else ext.borderPurple
+            )
+            Text(
+                text = if (isStriker) "$name *" else name,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isStriker) ext.gold else Color.White,
+                maxLines = 1
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = "$runs ($balls)  •  ${fours}×4  ${sixes}×6",
             style = MaterialTheme.typography.bodyMedium,
@@ -1227,22 +1340,168 @@ private fun ScorePadButton(
 }
 
 @Composable
+private fun LiveEventPopupDialog(
+    highlight: BallBroadcastHighlight,
+    photoId: String,
+    onDismiss: () -> Unit
+) {
+    val ext = LocalSrplColors.current
+    val accent = when (highlight.tone) {
+        BroadcastTone.SIX, BroadcastTone.HATTRICK -> ext.gold
+        BroadcastTone.FOUR, BroadcastTone.RUN -> ext.okMint
+        BroadcastTone.WICKET, BroadcastTone.DUCK -> ext.badRed
+        BroadcastTone.EXTRA, BroadcastTone.DOT -> ext.lavender
+    }
+    val gradientColors = when (highlight.tone) {
+        BroadcastTone.SIX, BroadcastTone.HATTRICK -> listOf(Color(0xFF431687), Color(0xFF190638))
+        BroadcastTone.FOUR, BroadcastTone.RUN -> listOf(Color(0xFF0E3E33), Color(0xFF12062B))
+        BroadcastTone.WICKET, BroadcastTone.DUCK -> listOf(Color(0xFF4A0D25), Color(0xFF160420))
+        else -> listOf(ext.cardElevated, ext.bgDeep)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.65f))
+                .clickable(onClick = onDismiss)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                border = BorderStroke(2.5.dp, accent),
+                modifier = Modifier
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth()
+                    .testTag("live_event_popup_card")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(gradientColors))
+                        .padding(horizontal = 20.dp, vertical = 22.dp)
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close popup",
+                            tint = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = accent
+                        ) {
+                            Text(
+                                text = highlight.shotTag,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Black,
+                                color = if (highlight.tone == BroadcastTone.WICKET || highlight.tone == BroadcastTone.DUCK) Color.White else Color(0xFF1A063B),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            )
+                        }
+
+                        if (highlight.isDuck) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_crying_duck),
+                                contentDescription = "Crying duck walking off with bat",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(160.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                            )
+                        } else {
+                            PlayerAvatarCircle(
+                                name = highlight.playerFullName,
+                                photoId = photoId,
+                                size = 84.dp,
+                                borderColor = accent
+                            )
+                        }
+
+                        Text(
+                            text = highlight.badgeTitle,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Black,
+                            color = accent,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Text(
+                            text = highlight.quote,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (highlight.isDuck) {
+                                PlayerAvatarCircle(
+                                    name = highlight.playerFullName,
+                                    photoId = photoId,
+                                    size = 28.dp,
+                                    borderColor = ext.badRed
+                                )
+                            }
+                            Text(
+                                text = "${highlight.playerFullName} · ${highlight.subText}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ext.lavender,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+
+                        Text(
+                            text = "Tap anywhere to close",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.55f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BroadcastActionCard(
     highlight: BallBroadcastHighlight,
+    photoId: String,
     isHeroFlash: Boolean,
+    onClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalSrplColors.current
     val accent = when (highlight.tone) {
         BroadcastTone.SIX, BroadcastTone.HATTRICK -> ext.gold
         BroadcastTone.FOUR, BroadcastTone.RUN -> ext.okMint
-        BroadcastTone.WICKET -> ext.badRed
+        BroadcastTone.WICKET, BroadcastTone.DUCK -> ext.badRed
         BroadcastTone.EXTRA, BroadcastTone.DOT -> ext.lavender
     }
     val container = when {
         highlight.tone == BroadcastTone.SIX || highlight.tone == BroadcastTone.HATTRICK ->
             ext.gold.copy(alpha = if (isHeroFlash) 0.24f else 0.12f)
-        highlight.tone == BroadcastTone.WICKET ->
+        highlight.tone == BroadcastTone.WICKET || highlight.tone == BroadcastTone.DUCK ->
             ext.badDeep.copy(alpha = if (isHeroFlash) 0.38f else 0.20f)
         highlight.tone == BroadcastTone.FOUR ->
             ext.okMint.copy(alpha = if (isHeroFlash) 0.18f else 0.10f)
@@ -1250,7 +1509,7 @@ private fun BroadcastActionCard(
     }
 
     Card(
-        modifier = modifier,
+        modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = container),
         border = BorderStroke(if (isHeroFlash) 2.dp else 1.dp, accent.copy(alpha = if (isHeroFlash) 0.95f else 0.45f))
@@ -1258,48 +1517,65 @@ private fun BroadcastActionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = if (isHeroFlash) 12.dp else 9.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = accent,
-                modifier = Modifier.defaultMinSize(minWidth = 74.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = highlight.iplPlayerTag,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Black,
-                        color = if (highlight.tone == BroadcastTone.WICKET) Color.White else Color.Black
-                    )
-                    Text(
-                        text = highlight.badgeTitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (highlight.tone == BroadcastTone.WICKET) Color.White else Color.Black
-                    )
-                }
+            if (highlight.isDuck) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_crying_duck),
+                    contentDescription = "Crying duck",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+            } else {
+                PlayerAvatarCircle(
+                    name = highlight.playerFullName,
+                    photoId = photoId,
+                    size = 40.dp,
+                    borderColor = accent
+                )
             }
 
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = accent
+                    ) {
+                        Text(
+                            text = highlight.shotTag,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            color = if (highlight.tone == BroadcastTone.WICKET || highlight.tone == BroadcastTone.DUCK) Color.White else Color(0xFF1A063B),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = highlight.badgeTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accent
+                    )
+                }
                 Text(
                     text = highlight.quote,
-                    style = if (isHeroFlash) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (highlight.tone == BroadcastTone.WICKET) Color.White else accent
+                    color = Color.White
                 )
                 Text(
                     text = "${highlight.playerFullName} · ${highlight.subText}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.9f)
+                    color = ext.lavender
                 )
             }
         }

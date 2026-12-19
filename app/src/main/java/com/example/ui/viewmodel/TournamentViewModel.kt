@@ -62,7 +62,8 @@ data class TournamentUiState(
     val currentUserName: String = "",
     val currentUserEmail: String = "",
     val isTournamentAdmin: Boolean = false,
-    val actionError: String? = null
+    val actionError: String? = null,
+    val playerPhotosByKey: Map<String, String> = SrplSeedData.manualPhoto
 )
 
 class TournamentViewModel(
@@ -82,6 +83,7 @@ class TournamentViewModel(
 
     private val _teams = MutableStateFlow(SrplSeedData.defaultTeams)
     private val _matches = MutableStateFlow(SrplSeedData.defaultMatches)
+    private val _playerPhotos = MutableStateFlow<Map<String, String>>(SrplSeedData.manualPhoto)
     private val _countdown = MutableStateFlow(computeCountdown())
     private val _isRefreshing = MutableStateFlow(false)
     private val _lastSyncedMs = MutableStateFlow(0L)
@@ -118,9 +120,13 @@ class TournamentViewModel(
             _isRefreshing,
             _lastSyncedMs,
             _usingFallback,
-            combine(_actionError, _isAdminAllowlisted) { err, adminDoc -> err to adminDoc }
-        ) { lang, ref, ts, fb, errAndAdmin ->
-            MetaState(lang, ref, ts, fb, errAndAdmin.first, isEmailAdmin || errAndAdmin.second)
+            combine(
+                _actionError,
+                _isAdminAllowlisted,
+                _playerPhotos
+            ) { err, adminDoc, photos -> Triple(err, adminDoc, photos) }
+        ) { lang, ref, ts, fb, metaTriple ->
+            MetaState(lang, ref, ts, fb, metaTriple.first, isEmailAdmin || metaTriple.second, metaTriple.third)
         }
     ) { teams, matches, livePair, countdown, meta ->
         val scored = livePair.first
@@ -130,7 +136,7 @@ class TournamentViewModel(
             scoredMatches = scored,
             cloudSyncState = livePair.second,
             pointsTable = calculatePointsTable(teams, matches, scored),
-            leaderboard = CricketScorerEngine.computeTournamentLeaderboard(teams, matches, scored),
+            leaderboard = CricketScorerEngine.computeTournamentLeaderboard(teams, matches, scored, meta.playerPhotos),
             countdown = countdown,
             storyLanguage = meta.lang,
             isRefreshing = meta.isRefreshing,
@@ -140,7 +146,8 @@ class TournamentViewModel(
             currentUserName = currentUserName,
             currentUserEmail = currentUserEmail,
             isTournamentAdmin = meta.isAdmin,
-            actionError = meta.actionError
+            actionError = meta.actionError,
+            playerPhotosByKey = meta.playerPhotos
         )
     }.stateIn(
         scope = viewModelScope,
@@ -324,12 +331,16 @@ class TournamentViewModel(
             val draft = existing.copy(innings2 = updatedSetup)
             if (postSummary.isComplete) {
                 val (winner, resText) = CricketScorerEngine.evaluateResult(draft)
-                draft.copy(
+                val completedDraft = draft.copy(
                     phase = MatchPhase.COMPLETED,
                     winnerTeam = winner,
                     resultSummary = resText,
                     updatedAtMs = System.currentTimeMillis()
                 )
+                val autoMotm = completedDraft.manOfTheMatch.ifBlank {
+                    CricketScorerEngine.computeMatchHeroes(completedDraft).playerOfTheMatch?.playerName.orEmpty()
+                }
+                completedDraft.copy(manOfTheMatch = autoMotm)
             } else {
                 draft.copy(
                     phase = MatchPhase.INNINGS_2,
@@ -455,14 +466,18 @@ class TournamentViewModel(
             }
             MatchPhase.INNINGS_2 -> {
                 val (winner, resText) = CricketScorerEngine.evaluateResult(existing)
+                val completedDraft = existing.copy(
+                    phase = MatchPhase.COMPLETED,
+                    winnerTeam = winner,
+                    resultSummary = resText,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                val autoMotm = completedDraft.manOfTheMatch.ifBlank {
+                    CricketScorerEngine.computeMatchHeroes(completedDraft).playerOfTheMatch?.playerName.orEmpty()
+                }
                 saveMatchRecord(
                     matchId,
-                    existing.copy(
-                        phase = MatchPhase.COMPLETED,
-                        winnerTeam = winner,
-                        resultSummary = resText,
-                        updatedAtMs = System.currentTimeMillis()
-                    )
+                    completedDraft.copy(manOfTheMatch = autoMotm)
                 )
             }
             else -> Unit
@@ -536,9 +551,15 @@ class TournamentViewModel(
         _isRefreshing.value = true
         val teamsRes = repository.fetchTeamsOrFallback()
         val matchesRes = repository.fetchMatchesOrFallback()
+        val auctionRes = repository.fetchAuctionPlayersOrFallback()
 
         teamsRes.onSuccess { if (it.isNotEmpty()) _teams.value = it }
         matchesRes.onSuccess { if (it.isNotEmpty()) _matches.value = it }
+        auctionRes.onSuccess { players ->
+            if (players.isNotEmpty()) {
+                _playerPhotos.value = CricketScorerEngine.buildPlayerPhotoMap(players)
+            }
+        }
 
         if (teamsRes.isSuccess && matchesRes.isSuccess) {
             _lastSyncedMs.value = System.currentTimeMillis()
@@ -645,7 +666,8 @@ class TournamentViewModel(
         val lastSyncedMs: Long,
         val usingFallback: Boolean,
         val actionError: String?,
-        val isAdmin: Boolean
+        val isAdmin: Boolean,
+        val playerPhotos: Map<String, String>
     )
 
     companion object {

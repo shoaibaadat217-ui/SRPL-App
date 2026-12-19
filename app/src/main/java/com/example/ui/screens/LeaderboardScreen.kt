@@ -71,8 +71,10 @@ import coil3.compose.AsyncImage
 import com.example.data.model.PlayerLeaderboardEntry
 import com.example.data.model.shortTeamName
 import com.example.data.model.teamColorFor
+import com.example.ui.components.PlayerAvatarCircle
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TeamLogoImage
+import com.example.ui.components.resolvePhotoKey
 import com.example.ui.theme.LocalSrplColors
 import com.example.ui.viewmodel.TournamentUiState
 import com.example.util.CricketScorerEngine
@@ -244,11 +246,11 @@ fun LeaderboardScreen(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = ext.gold,
-                                    modifier = Modifier.size(32.dp)
+                                PlayerAvatarCircle(
+                                    name = mvp.name,
+                                    photoId = mvp.photoKey.ifBlank { resolvePhotoKey(mvp.name, uiState.playerPhotosByKey) },
+                                    size = 42.dp,
+                                    borderColor = ext.gold
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
@@ -471,6 +473,7 @@ fun LeaderboardScreen(
                 PlayerLeaderboardRowCard(
                     rank = index + 1,
                     player = player,
+                    photoId = player.photoKey.ifBlank { resolvePhotoKey(player.name, uiState.playerPhotosByKey) },
                     category = selectedCategory,
                     onClick = { selectedPlayer = player },
                     modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()
@@ -520,6 +523,7 @@ fun LeaderboardScreen(
     selectedPlayer?.let { player ->
         PlayerCareerDialog(
             player = player,
+            photoId = player.photoKey.ifBlank { resolvePhotoKey(player.name, uiState.playerPhotosByKey) },
             onDismiss = { selectedPlayer = null }
         )
     }
@@ -578,10 +582,13 @@ private fun LeaderSpotlightCard(
             }
             if (player != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (player.teamName.isNotBlank()) {
-                        TeamLogoImage(teamName = player.teamName, size = 24.dp, isCircle = true)
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
+                    PlayerAvatarCircle(
+                        name = player.name,
+                        photoId = player.photoKey,
+                        size = 34.dp,
+                        borderColor = accent
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = player.name,
@@ -642,6 +649,7 @@ private fun HeaderText(
 private fun PlayerLeaderboardRowCard(
     rank: Int,
     player: PlayerLeaderboardEntry,
+    photoId: String,
     category: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -687,6 +695,13 @@ private fun PlayerLeaderboardRowCard(
                         .height(30.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(teamColor)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                PlayerAvatarCircle(
+                    name = player.name,
+                    photoId = photoId,
+                    size = 28.dp,
+                    borderColor = teamColor
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -765,6 +780,7 @@ private fun StatCell(
 @Composable
 private fun PlayerCareerDialog(
     player: PlayerLeaderboardEntry,
+    photoId: String,
     onDismiss: () -> Unit
 ) {
     val ext = LocalSrplColors.current
@@ -776,25 +792,12 @@ private fun PlayerCareerDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (player.photoKey.isNotBlank()) {
-                    AsyncImage(
-                        model = "file:///android_asset/photos/${player.photoKey}.jpg",
-                        contentDescription = player.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                    )
-                } else if (player.teamName.isNotBlank()) {
-                    TeamLogoImage(teamName = player.teamName, size = 40.dp, isCircle = true)
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.SportsCricket,
-                        contentDescription = null,
-                        tint = ext.gold,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
+                PlayerAvatarCircle(
+                    name = player.name,
+                    photoId = photoId,
+                    size = 52.dp,
+                    borderColor = ext.gold
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (player.isCaptain) "${player.name} (C)" else player.name,

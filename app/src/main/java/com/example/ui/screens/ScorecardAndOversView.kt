@@ -46,7 +46,9 @@ import com.example.data.model.InningsComputedSummary
 import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.TeamInfo
 import com.example.data.model.shortTeamName
+import com.example.ui.components.PlayerAvatarCircle
 import com.example.ui.components.TeamLogoImage
+import com.example.ui.components.resolvePhotoKey
 import com.example.ui.theme.LocalSrplColors
 import com.example.util.CricketScorerEngine
 
@@ -55,6 +57,7 @@ import com.example.util.CricketScorerEngine
 fun ScorecardTabView(
     record: MatchScorecardRecord?,
     allTeams: List<TeamInfo>,
+    playerPhotosByKey: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val ext = LocalSrplColors.current
@@ -179,18 +182,30 @@ fun ScorecardTabView(
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(2.2f)) {
-                                Text(
-                                    text = batter.name + if (!batter.isOut) " *" else "",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (!batter.isOut) ext.gold else Color.White
+                            Row(
+                                modifier = Modifier.weight(2.2f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PlayerAvatarCircle(
+                                    name = batter.name,
+                                    photoId = resolvePhotoKey(batter.name, playerPhotosByKey),
+                                    size = 28.dp,
+                                    borderColor = if (!batter.isOut) ext.gold else ext.borderPurple
                                 )
-                                Text(
-                                    text = batter.dismissalText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.lavender
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = batter.name + if (!batter.isOut) " *" else "",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (!batter.isOut) ext.gold else Color.White
+                                    )
+                                    Text(
+                                        text = batter.dismissalText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.lavender
+                                    )
+                                }
                             }
                             ScoreValCell(batter.runs.toString(), Modifier.weight(0.55f), bold = true)
                             ScoreValCell(batter.balls.toString(), Modifier.weight(0.55f))
@@ -322,13 +337,25 @@ fun ScorecardTabView(
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = bowler.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier.weight(2.2f)
-                            )
+                            Row(
+                                modifier = Modifier.weight(2.2f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PlayerAvatarCircle(
+                                    name = bowler.name,
+                                    photoId = resolvePhotoKey(bowler.name, playerPhotosByKey),
+                                    size = 28.dp,
+                                    borderColor = ext.okMint.copy(alpha = 0.7f)
+                                )
+                                Text(
+                                    text = bowler.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             ScoreValCell(bowler.oversDisplay, Modifier.weight(0.55f))
                             ScoreValCell(bowler.maidens.toString(), Modifier.weight(0.5f))
                             ScoreValCell(bowler.runsConceded.toString(), Modifier.weight(0.55f))
@@ -352,6 +379,7 @@ fun ScorecardTabView(
 @Composable
 fun OversTabView(
     record: MatchScorecardRecord?,
+    playerPhotosByKey: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val ext = LocalSrplColors.current
@@ -379,7 +407,11 @@ fun OversTabView(
                 )
             }
             items(s2.overSummaries.reversed(), key = { "i2_${it.overNumber}" }) { over ->
-                OverTimelineCard(over, modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth())
+                OverTimelineCard(
+                    over = over,
+                    bowlerPhotoId = resolvePhotoKey(over.bowlerName, playerPhotosByKey),
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                )
             }
         }
 
@@ -393,7 +425,11 @@ fun OversTabView(
                 )
             }
             items(s1.overSummaries.reversed(), key = { "i1_${it.overNumber}" }) { over ->
-                OverTimelineCard(over, modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth())
+                OverTimelineCard(
+                    over = over,
+                    bowlerPhotoId = resolvePhotoKey(over.bowlerName, playerPhotosByKey),
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+                )
             }
         }
     }
@@ -403,6 +439,7 @@ fun OversTabView(
 @Composable
 private fun OverTimelineCard(
     over: com.example.data.model.OverSummaryLine,
+    bowlerPhotoId: String,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalSrplColors.current
@@ -449,12 +486,24 @@ private fun OverTimelineCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = facedText,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PlayerAvatarCircle(
+                        name = bowlerClean,
+                        photoId = bowlerPhotoId,
+                        size = 24.dp,
+                        borderColor = ext.gold.copy(alpha = 0.7f)
+                    )
+                    Text(
+                        text = facedText,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
