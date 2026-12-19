@@ -15,6 +15,9 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "4.0"
+        val srplBuildNum = (project.findProperty("srplBuildNumber") as? String)?.toIntOrNull() ?: 0
+        buildConfigField("int", "BUILD_NUMBER", srplBuildNum.toString())
+        buildConfigField("String", "GITHUB_REPO", "\"shoaibaadat217-ui/SRPL-App\"")
     }
 
     signingConfigs {
@@ -46,6 +49,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

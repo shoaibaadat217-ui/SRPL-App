@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,25 +47,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import coil3.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.LocalSrplColors
+import com.example.util.AppUpdateChecker
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CancellationException
@@ -158,30 +169,76 @@ fun onGoogleSignInClicked(
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
+    val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
 
+    val fallbackGoogleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(clientId)
+        .setAutoSelectEnabled(false)
+        .build()
+    val fallbackRequest = GetCredentialRequest.Builder()
+        .addCredentialOption(fallbackGoogleIdOption)
+        .build()
+
+    suspend fun handleCredential(cred: androidx.credentials.Credential): Boolean {
+        return if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            FirebaseAuth.getInstance().signInWithCredential(
+                GoogleAuthProvider.getCredential(token, null)
+            ).await()
+            true
+        } else {
+            false
+        }
+    }
+
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                FirebaseAuth.getInstance().signInWithCredential(
-                    GoogleAuthProvider.getCredential(token, null)
-                ).await()
+            val cred = try {
+                credentialManager.getCredential(activity, primaryRequest).credential
+            } catch (e: NoCredentialException) {
+                Log.w("Auth", "Primary Google Sign-In returned NoCredentialException; trying fallback", e)
+                credentialManager.getCredential(activity, fallbackRequest).credential
+            } catch (e: GetCredentialCancellationException) {
+                val msg = e.errorMessage?.toString().orEmpty().ifBlank { e.message.orEmpty() }
+                val looksLikeDeveloperError = msg.contains("28444") ||
+                    msg.contains("developer", ignoreCase = true) ||
+                    msg.contains("10:", ignoreCase = true) ||
+                    msg.contains("reauth", ignoreCase = true) ||
+                    msg.contains("failed", ignoreCase = true)
+                if (looksLikeDeveloperError) {
+                    onAuthError("Google Auth Config Error: $msg\nCheck neeche APK SHA-1 Firebase me match hai ya nahi.")
+                    return@launch
+                }
+                // Try fallback once when phone dismisses GetSignInWithGoogleOption immediately
+                if (msg.isNotBlank()) {
+                    Log.w("Auth", "Sign-In sheet closed with detail: $msg")
+                    onAuthError("Sign-In band ho gaya: $msg")
+                } else {
+                    onAuthCancelled()
+                }
+                return@launch
+            }
+
+            if (handleCredential(cred)) {
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type")
+                onAuthError("Unexpected credential type returned by Google.")
             }
-        } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
+        } catch (e: FirebaseAuthException) {
+            Log.e("Auth", "FirebaseAuthException: ${e.errorCode}", e)
+            onAuthError("Firebase Login Error (${e.errorCode}): ${e.localizedMessage ?: "Failed"}")
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "GetCredentialException: ${e.type}", e)
+            val detail = e.errorMessage?.toString().orEmpty().ifBlank { e.localizedMessage ?: "Failed" }
+            onAuthError("Google Sign-In Error (${e.type}): $detail")
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            onAuthError("Sign in failed: ${e.localizedMessage ?: e::class.java.simpleName}")
         }
     }
 }
@@ -212,8 +269,13 @@ fun AuthScreen(
 ) {
     val ext = LocalSrplColors.current
     val context = LocalContext.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val appSha1 = remember(context) { AppUpdateChecker.getAppSigningFingerprint(context, "SHA-1") }
+    val expectedSha1 = "25:3E:69:3B:81:01:D1:FD:A4:5D:76:E4:AE:B8:6A:F4:8C:1B:6A:2C"
+    val sha1Matches = appSha1.equals(expectedSha1, ignoreCase = true)
 
     var isCheckingAutoSignIn by remember { mutableStateOf(true) }
     var isSigningIn by remember { mutableStateOf(false) }
@@ -296,20 +358,54 @@ fun AuthScreen(
                     textAlign = TextAlign.Center
                 )
 
-                if (errorMessage != null) {
+                if (errorMessage != null || !sha1Matches) {
                     Surface(
                         color = ext.badDeep.copy(alpha = 0.28f),
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, ext.badRed),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(10.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (errorMessage != null) {
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            if (!sha1Matches && appSha1 != "Unavailable") {
+                                Text(
+                                    text = "Is APK ka SHA-1 alag hai! GitHub me DEBUG_KEYSTORE_BASE64 save karke naya build chalayein ya ye SHA-1 Firebase me add karein:\n$appSha1",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.gold,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(appSha1))
+                                    Toast.makeText(context, "APK SHA-1 copied!", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Copy SHA-1",
+                                    tint = ext.gold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Copy APK SHA-1",
+                                    color = ext.gold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -372,6 +468,17 @@ fun AuthScreen(
                         )
                     }
                 }
+
+                Text(
+                    text = buildString {
+                        append("v${BuildConfig.VERSION_NAME}")
+                        if (BuildConfig.BUILD_NUMBER > 0) append(" · Build #${BuildConfig.BUILD_NUMBER}")
+                        if (sha1Matches) append(" · Verified Key")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (sha1Matches) ext.okMint.copy(alpha = 0.85f) else ext.lavender.copy(alpha = 0.65f),
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

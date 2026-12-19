@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -48,18 +51,45 @@ jobs:
             echo "Restored debug.keystore from repository debug.keystore.base64."
           elif [ ! -f debug.keystore ]; then
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            echo "::warning::Generated a temporary debug.keystore! Add its SHA1 & SHA256 below to Firebase Console (Project Settings -> Android app -> Add fingerprint), OR add DEBUG_KEYSTORE_BASE64 secret in GitHub so Google Sign-In works on mobile."
+            echo "::warning::Generated a temporary debug.keystore! Add DEBUG_KEYSTORE_BASE64 secret in GitHub so SHA1/SHA256 stays fixed forever."
           fi
-          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          SHA_OUT=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true)
+          echo "$SHA_OUT"
+          if ! echo "$SHA_OUT" | grep -qi "25:3E:69:3B:81:01:D1:FD:A4:5D:76:E4:AE:B8:6A:F4:8C:1B:6A:2C"; then
+            echo "::warning::This APK SHA-1 does NOT match google-services.json (25:3E:69:3B:81:01:D1:FD:A4:5D:76:E4:AE:B8:6A:F4:8C:1B:6A:2C). Add the printed SHA-1 to Firebase Console or check your DEBUG_KEYSTORE_BASE64 secret."
+          fi
 
       - name: Build Debug APK
         run: |
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew assembleDebug
+            ./gradlew assembleDebug -PsrplBuildNumber=${{ github.run_number }}
           else
-            gradle assembleDebug
+            gradle assembleDebug -PsrplBuildNumber=${{ github.run_number }}
           fi
+
+      - name: Prepare release assets
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk SRPL-Season-4-latest.apk
+          python3 - <<'PY'
+          import json, os
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run_num = int(os.environ["GITHUB_RUN_NUMBER"])
+          sha = os.environ["GITHUB_SHA"][:7]
+          msg = (os.environ.get("COMMIT_MSG") or "Latest SRPL Season 4 update").splitlines()[0][:140]
+          data = {
+            "buildNumber": run_num,
+            "versionName": "4.0",
+            "commit": sha,
+            "notes": msg,
+            "apkUrl": f"https://github.com/{repo}/releases/download/latest/SRPL-Season-4-latest.apk",
+          }
+          with open("version.json", "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+          print(json.dumps(data))
+          PY
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -67,3 +97,19 @@ jobs:
           name: SRPL-Season-4-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish Latest GitHub Release (for 1-tap in-app update)
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          SHORT_MSG=$(printf '%s' "${COMMIT_MSG:-Latest SRPL Season 4 update}" | head -n 1 | cut -c1-140)
+          TITLE="SRPL Season 4 · Build #${{ github.run_number }}"
+          NOTES="Build #${{ github.run_number }}: ${SHORT_MSG}"
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest SRPL-Season-4-latest.apk version.json --clobber
+            gh release edit latest --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create latest SRPL-Season-4-latest.apk version.json --title "$TITLE" --notes "$NOTES" --latest
+          fi
