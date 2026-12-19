@@ -34,7 +34,9 @@ object CricketScorerEngine {
         val short = shortTeamName(teamName).lowercase()
         val teamInfo = teams.find { shortTeamName(it.name).equals(short, ignoreCase = true) }
         val captainName = teamInfo?.captain?.takeIf { it.isNotBlank() }?.let { "$it (C)" }
-        val auctionPlayers = SrplSeedData.rosters[short].orEmpty().map { it.name }
+        val auctionPlayers = SrplSeedData.rosters[short]?.map { it.name }
+            ?: SrplSeedData.demoRosters[short]?.map { it.name }
+            ?: emptyList()
         val combined = buildList {
             if (captainName != null) add(captainName)
             auctionPlayers.forEach { p ->
@@ -131,7 +133,8 @@ object CricketScorerEngine {
                 }
                 ExtraType.NO_BALL -> {
                     noBalls += ball.extraRuns
-                    // No Ball batter ke balls faced me count nahi hoga
+                    // No Ball par batsman ki ball count hogi (dot par bhi); batsman ko sirf bat wale runs milenge
+                    bStriker.balls += 1
                     bStriker.runs += ball.runsOffBat
                     if (ball.runsOffBat == 4) bStriker.fours += 1
                     if (ball.runsOffBat == 6) bStriker.sixes += 1
@@ -287,6 +290,11 @@ object CricketScorerEngine {
             else -> ""
         }
 
+        val hasPowerplay = maxOvers >= 5
+        val bowlPpOver = if (hasPowerplay) setup.bowlingPowerplayOver else null
+        val isActiveBattingPp = hasPowerplay && currentOverNumber == 1
+        val isActiveBowlingPp = hasPowerplay && bowlPpOver != null && currentOverNumber == bowlPpOver
+
         return InningsComputedSummary(
             battingTeam = setup.battingTeam,
             bowlingTeam = setup.bowlingTeam,
@@ -309,7 +317,9 @@ object CricketScorerEngine {
                     runsInOver = it.runs,
                     wicketsInOver = it.wickets,
                     facedBy = it.facedBy.toList(),
-                    scoreAfterOver = it.scoreAfterOver
+                    scoreAfterOver = it.scoreAfterOver,
+                    isBattingPowerplay = hasPowerplay && it.overNumber == 1,
+                    isBowlingPowerplay = hasPowerplay && bowlPpOver == it.overNumber
                 )
             },
             currentStriker = striker,
@@ -323,7 +333,11 @@ object CricketScorerEngine {
             hattrickBowler = hattrickBowler,
             lastBall = setup.balls.lastOrNull(),
             lastBallOutBatterRuns = lastBallOutRuns,
-            lastBallOutBatterBalls = lastBallOutBalls
+            lastBallOutBatterBalls = lastBallOutBalls,
+            currentOverNumber = currentOverNumber,
+            isBattingPowerplay = isActiveBattingPp,
+            isBowlingPowerplay = isActiveBowlingPp,
+            bowlingPowerplayOver = bowlPpOver
         )
     }
 
@@ -419,6 +433,7 @@ object CricketScorerEngine {
             DismissalType.STUMPED -> if (fielderShort.isNotBlank()) "st $fielderShort b $bowlerShort" else "st b $bowlerShort"
             DismissalType.LBW -> "lbw b $bowlerShort"
             DismissalType.HIT_WICKET -> "hit wkt b $bowlerShort"
+            DismissalType.NET_OUT -> "top net out b $bowlerShort"
             null -> "out"
         }
     }
@@ -739,6 +754,7 @@ object CricketScorerEngine {
         }
 
         sortedRecords.forEach { (matchId, record) ->
+            if (SrplSeedData.isDemoMatchId(matchId)) return@forEach
             if (record.phase == MatchPhase.NOT_STARTED) return@forEach
             scoredCount += 1
             if (record.phase == MatchPhase.COMPLETED) completedCount += 1

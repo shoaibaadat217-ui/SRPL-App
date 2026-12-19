@@ -798,6 +798,18 @@
             isGoldenDuck: false
           };
         }
+        if (ball.dismissalType === "NET_OUT") {
+          return {
+            badgeTitle: "TOP NET OUT!",
+            shotTag: "POWERPLAY WICKET",
+            playerFullName: bw,
+            quote: "Bowling PP me upar net laga — OUT!",
+            subText: `${outB} top net out b ${bw}`,
+            tone: "wkt",
+            isDuck: false,
+            isGoldenDuck: false
+          };
+        }
         return {
           badgeTitle: "WICKET!",
           shotTag: "BIG BREAKTHROUGH",
@@ -849,12 +861,13 @@
         };
       }
       if (ball.extraType === "NO_BALL") {
+        const nbExtra = ball.extraRuns || 1;
         return {
-          badgeTitle: tot > 1 ? `NO BALL + ${tot - 1}` : "NO BALL!",
+          badgeTitle: rBat > 0 ? `NO BALL + ${rBat}` : "NO BALL!",
           shotTag: "NO BALL!",
           playerFullName: bat,
-          quote: `+${tot} Runs · Batter Ball Count Nahi`,
-          subText: `Bowler: ${cleanPlayer(ball.bowler)}`,
+          quote: rBat > 0 ? `+${tot} Team (${rBat} Bat + ${nbExtra} NB)` : `+${tot} Extra · Batter Ball Count Hogi`,
+          subText: `Batter Ball Count Hogi · Over Ball Nahi · Bowler: ${cleanPlayer(ball.bowler)}`,
           tone: "extra",
           isDuck: false,
           isGoldenDuck: false
@@ -956,6 +969,7 @@
         case "STUMPED": return fl ? `st ${fl} b ${bw}` : `st b ${bw}`;
         case "LBW": return `lbw b ${bw}`;
         case "HIT_WICKET": return `hit wkt b ${bw}`;
+        case "NET_OUT": return `top net out b ${bw}`;
         default: return "out";
       }
     }
@@ -997,8 +1011,8 @@
         } else if (b.extraType === "WIDE") {
           wides += rEx; bw.runsConceded += rEx;
         } else if (b.extraType === "NO_BALL") {
-          // No Ball batter ke balls faced me count nahi hoga
-          noBalls += rEx; bs.runs += rBat; if (rBat === 4) bs.fours++; if (rBat === 6) bs.sixes++; bw.runsConceded += rBat + rEx;
+          // No Ball batter ke balls faced me count hogi; runsOffBat hi batter ko milenge
+          noBalls += rEx; bs.balls++; bs.runs += rBat; if (rBat === 4) bs.fours++; if (rBat === 6) bs.sixes++; bw.runsConceded += rBat + rEx;
         } else if (b.extraType === "BYE") {
           byes += rEx; bs.balls++;
         } else if (b.extraType === "LEG_BYE") {
@@ -1008,7 +1022,7 @@
         const bwRuns = b.extraType === "NONE" ? rBat : b.extraType === "WIDE" ? rEx : b.extraType === "NO_BALL" ? rBat + rEx : 0;
         ov.runs += rBat + rEx; ov.bowlerRuns += bwRuns; ov.chips.push(formatChip(b));
 
-        const bowlCreditedWkt = b.isWicket && ["BOWLED", "CAUGHT", "STUMPED", "LBW", "HIT_WICKET"].includes(b.dismissalType);
+        const bowlCreditedWkt = b.isWicket && ["BOWLED", "CAUGHT", "STUMPED", "LBW", "HIT_WICKET", "NET_OUT"].includes(b.dismissalType);
         if (b.isWicket) {
           wickets++; ov.wickets++;
           const dis = b.outBatter || b.striker;

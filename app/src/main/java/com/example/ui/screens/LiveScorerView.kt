@@ -117,7 +117,8 @@ fun LiveScorerView(
     onStartSecondInnings: (striker: String, nonStriker: String, bowler: String) -> Unit,
     onEndInningsEarly: () -> Unit,
     onSetManOfTheMatch: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSetBowlingPowerplayOver: (Int?) -> Unit = {}
 ) {
     val ext = LocalSrplColors.current
     val context = LocalContext.current
@@ -270,6 +271,35 @@ fun LiveScorerView(
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.lavender
                     )
+                }
+
+                if (record.maxOvers >= 5 && record.phase != MatchPhase.COMPLETED && record.phase != MatchPhase.INNINGS_BREAK) {
+                    val ppText = when {
+                        activeSummary.isBattingPowerplay -> "⚡ BATTING POWERPLAY · OVER 1"
+                        activeSummary.isBowlingPowerplay -> "🔥 BOWLING POWERPLAY · OVER ${activeSummary.currentOverNumber} · TOP NET = OUT"
+                        activeSummary.bowlingPowerplayOver != null -> "Powerplay: Ov 1 Batting PP · Ov ${activeSummary.bowlingPowerplayOver} Bowling PP"
+                        else -> "Powerplay: Ov 1 Batting PP · Bowling PP abhi select nahi hua"
+                    }
+                    val ppColor = when {
+                        activeSummary.isBowlingPowerplay -> ext.badRed
+                        activeSummary.isBattingPowerplay -> ext.gold
+                        else -> ext.okMint
+                    }
+                    Surface(
+                        color = ppColor.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, ppColor.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("active_powerplay_banner")
+                    ) {
+                        Text(
+                            text = ppText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ppColor,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         }
@@ -594,6 +624,61 @@ fun LiveScorerView(
                             activeSummary.currentOverChips.forEach { chip -> BallChipBadge(chip) }
                         }
                     }
+
+                    if (record.maxOvers >= 5 && canEdit && !activeSummary.isComplete) {
+                        val completedOversCount = activeSummary.legalBalls / 6
+                        val selectedBowlPp = activeSummary.bowlingPowerplayOver
+                        val isSelectedBowlPpStarted = selectedBowlPp != null && (
+                            selectedBowlPp <= completedOversCount ||
+                                (selectedBowlPp == activeSummary.currentOverNumber && activeSummary.currentOverChips.isNotEmpty())
+                            )
+                        HorizontalDivider(color = ext.borderPurple.copy(alpha = 0.45f))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = if (isSelectedBowlPpStarted) {
+                                    "Bowling Powerplay: Over $selectedBowlPp (Locked)"
+                                } else {
+                                    "Bowling Powerplay Over chuno (Top Net = OUT):"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (activeSummary.isBowlingPowerplay) ext.badRed else ext.gold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                (2..record.maxOvers).forEach { ovNum ->
+                                    val isChosen = selectedBowlPp == ovNum
+                                    val isPast = ovNum <= completedOversCount
+                                    val enabledChip = !isPast && !isSelectedBowlPpStarted
+                                    FilterChip(
+                                        selected = isChosen,
+                                        enabled = enabledChip || isChosen,
+                                        onClick = {
+                                            if (enabledChip) {
+                                                onSetBowlingPowerplayOver(if (isChosen) null else ovNum)
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = if (isChosen) "Ov $ovNum ★" else "Ov $ovNum",
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ext.badRed,
+                                            selectedLabelColor = Color.White,
+                                            containerColor = ext.cardInner,
+                                            labelColor = if (isPast) ext.lavender.copy(alpha = 0.4f) else Color.White
+                                        ),
+                                        border = srplYellowChipBorder(isChosen),
+                                        modifier = Modifier.testTag("bowling_pp_over_$ovNum")
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -849,8 +934,8 @@ fun LiveScorerView(
             title = {
                 Text(
                     when (extraType) {
-                        ExtraType.WIDE -> "Wide Ball (+1 extra)"
-                        ExtraType.NO_BALL -> "No Ball (+1 extra, ball not counted)"
+                        ExtraType.WIDE -> "Wide Ball (+1 extra · Ball count nahi)"
+                        ExtraType.NO_BALL -> "No Ball (+1 extra · Ball count hogi)"
                         ExtraType.BYE -> "Bye Runs"
                         ExtraType.LEG_BYE -> "Leg Bye Runs"
                         ExtraType.NONE -> ""
@@ -860,10 +945,10 @@ fun LiveScorerView(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (extraType == ExtraType.WIDE || extraType == ExtraType.NO_BALL) {
-                            "Penalty +1 ke alawa kitne runs bane?"
-                        } else {
-                            "Kitne runs bane?"
+                        text = when (extraType) {
+                            ExtraType.NO_BALL -> "No Ball par bat se kitne run liye? (Dot bhi select kar sakte ho)"
+                            ExtraType.WIDE -> "Wide +1 ke alawa bhaag ke kitne extra runs bane? (Batsman ball count nahi hogi)"
+                            else -> "Kitne runs bane?"
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -872,46 +957,77 @@ fun LiveScorerView(
                     } else {
                         listOf(0, 1, 2, 3, 4, 6)
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         choices.forEach { r ->
                             val isSelected = runsSelected == r
+                            val chipLabel = when {
+                                extraType == ExtraType.NO_BALL && r == 0 -> "0 (Dot)"
+                                extraType == ExtraType.NO_BALL -> "$r Bat"
+                                else -> "+$r"
+                            }
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { runsSelected = r },
                                 label = {
                                     Text(
-                                        text = "+$r",
+                                        text = chipLabel,
                                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold
                                     )
                                 },
                                 colors = srplYellowChipColors(),
-                                border = srplYellowChipBorder(isSelected)
+                                border = srplYellowChipBorder(isSelected),
+                                modifier = Modifier.testTag("extra_run_chip_$r")
                             )
                         }
                     }
                     if (extraType == ExtraType.NO_BALL && runsSelected > 0) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = isOffBat, onCheckedChange = { isOffBat = it })
-                            Text("Bat se runs bane (Striker ke account me)")
+                            Text("Bat se runs bane (sirf bat wale runs striker ko)")
+                        }
+                    }
+                    if (extraType == ExtraType.NO_BALL) {
+                        val batCredit = if (isOffBat) runsSelected else 0
+                        val teamTotal = 1 + runsSelected
+                        Surface(
+                            color = ext.cardInner,
+                            border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Team & Bowler: $teamTotal ($runsSelected + 1 NB)\n" +
+                                    "Batsman ko milenge: $batCredit run${if (batCredit == 1) "" else "s"} · 1 ball count hogi",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = ext.gold,
+                                modifier = Modifier.padding(10.dp)
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    when (extraType) {
-                        ExtraType.WIDE -> onRecordBall(0, ExtraType.WIDE, 1 + runsSelected, false, null, null, "", null, "", false)
-                        ExtraType.NO_BALL -> {
-                            val batRuns = if (isOffBat) runsSelected else 0
-                            val extra = if (isOffBat) 1 else 1 + runsSelected
-                            onRecordBall(batRuns, ExtraType.NO_BALL, extra, false, null, null, "", null, "", false)
+                TextButton(
+                    onClick = {
+                        when (extraType) {
+                            ExtraType.WIDE -> onRecordBall(0, ExtraType.WIDE, 1 + runsSelected, false, null, null, "", null, "", false)
+                            ExtraType.NO_BALL -> {
+                                val batRuns = if (isOffBat) runsSelected else 0
+                                val extra = if (isOffBat) 1 else 1 + runsSelected
+                                onRecordBall(batRuns, ExtraType.NO_BALL, extra, false, null, null, "", null, "", false)
+                            }
+                            ExtraType.BYE -> onRecordBall(0, ExtraType.BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null, "", false)
+                            ExtraType.LEG_BYE -> onRecordBall(0, ExtraType.LEG_BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null, "", false)
+                            ExtraType.NONE -> Unit
                         }
-                        ExtraType.BYE -> onRecordBall(0, ExtraType.BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null, "", false)
-                        ExtraType.LEG_BYE -> onRecordBall(0, ExtraType.LEG_BYE, runsSelected.coerceAtLeast(1), false, null, null, "", null, "", false)
-                        ExtraType.NONE -> Unit
-                    }
-                    showExtraDialog = null
-                }) { Text("Save") }
+                        showExtraDialog = null
+                    },
+                    modifier = Modifier.testTag("save_extra_button")
+                ) { Text("Save") }
             },
             dismissButton = {
                 TextButton(onClick = { showExtraDialog = null }) { Text("Cancel") }
@@ -938,7 +1054,11 @@ fun LiveScorerView(
         val allowedTypes = when (deliveryExtra) {
             ExtraType.WIDE -> listOf(DismissalType.STUMPED, DismissalType.RUN_OUT)
             ExtraType.NO_BALL -> listOf(DismissalType.RUN_OUT)
-            else -> DismissalType.entries
+            else -> if (activeSummary.isBowlingPowerplay) {
+                listOf(DismissalType.NET_OUT) + DismissalType.entries.filter { it != DismissalType.NET_OUT }
+            } else {
+                DismissalType.entries.filter { it != DismissalType.NET_OUT }
+            }
         }
         val effectiveDismissalType = if (dismissalType in allowedTypes) {
             dismissalType
@@ -992,12 +1112,19 @@ fun LiveScorerView(
                     if (deliveryExtra == ExtraType.WIDE || deliveryExtra == ExtraType.NO_BALL) {
                         Text(
                             text = if (deliveryExtra == ExtraType.WIDE) {
-                                "Wide Ball par sirf Stumped aur Run Out hoga (Ball count nahi hogi)."
+                                "Wide Ball par sirf Stumped aur Run Out hoga (Batsman ball count nahi hogi)."
                             } else {
-                                "No Ball par Stumping nahi, sirf Run Out hoga (Ball count nahi hogi)."
+                                "No Ball par Stumping nahi, sirf Run Out hoga (Batsman ball count hogi, over ball nahi)."
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.gold
+                        )
+                    } else if (activeSummary.isBowlingPowerplay) {
+                        Text(
+                            text = "🔥 Bowling Powerplay ON: Upar net par laga to 'Net Out (Top Net)' chuno — bowler ko Catch/Wicket ke barabar +20 pts milenge!",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = ext.badRed
                         )
                     }
 

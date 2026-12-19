@@ -359,3 +359,56 @@ test("Primary owner manages scorer_emails; added verified Gmail gets full scorin
   );
 });
 
+test("Demo TTCL 5-over match supports bowlingPowerplayOver and rejects invalid values", async () => {
+  const ownerDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "Shoaibaadat217@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  const demoPayload = validMatchPayload({
+    teamAOverride: "A.K Gladiator",
+    teamBOverride: "Lala Army Boom Boom",
+    tossWinner: "A.K Gladiator",
+    maxOvers: 5,
+    innings1: {
+      battingTeam: "A.K Gladiator",
+      bowlingTeam: "Lala Army Boom Boom",
+      openingStriker: "Sameer",
+      openingNonStriker: "Khizar",
+      openingBowler: "Sunny",
+      manualStrikeSwaps: 0,
+      bowlingPowerplayOver: 3,
+      balls: [
+        {
+          striker: "Sameer",
+          nonStriker: "Khizar",
+          bowler: "Sunny",
+          runsOffBat: 0,
+          extraType: "NONE",
+          extraRuns: 0,
+          isWicket: true,
+          dismissalType: "NET_OUT",
+          outBatter: "Sameer",
+          fielder: "",
+          fielder2: "",
+          isDirectHit: false,
+          manualStrikeSwapAfter: false,
+        },
+      ],
+    },
+  });
+
+  await assertSucceeds(
+    ownerDb.collection("live_matches").doc("demo_ttcl_sf2").set(demoPayload)
+  );
+
+  // Invalid bowlingPowerplayOver (1 is reserved for Batting PP, min allowed is 2)
+  await assertFails(
+    ownerDb.collection("live_matches").doc("demo_ttcl_sf2_bad").set({
+      ...demoPayload,
+      innings1: { ...demoPayload.innings1, bowlingPowerplayOver: 1 },
+    })
+  );
+});
+
+

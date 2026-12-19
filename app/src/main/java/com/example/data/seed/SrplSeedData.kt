@@ -8,6 +8,7 @@ import com.example.data.model.PastChampion
 import com.example.data.model.SquadPlayer
 import com.example.data.model.TeamInfo
 import com.example.data.model.teamColorFor
+import androidx.compose.ui.graphics.Color
 
 object SrplSeedData {
     const val SHEET_ID = "11P74VRF57EZegZbAaWp_736CUuhtGJMVZcYkuf31mrM"
@@ -145,6 +146,56 @@ object SrplSeedData {
         FixtureMatch("03:00 AM", "PO", "Qualifier 2 · Turf A", "Loser Q1", "Winner Eliminator"),
         FixtureMatch("03:30 AM", "PO", "GRAND FINAL 🏆 · Turf A", "Winner Q1", "Winner Q2")
     )
+
+    const val DEMO_TTCL_MATCH_ID = "demo_ttcl_sf2"
+
+    val demoTeams: List<TeamInfo> = listOf(
+        TeamInfo("A.K Gladiator", "Ahmed", "DEMO", Color(0xFFF5B727)),
+        TeamInfo("Lala Army Boom Boom", "Bobby", "DEMO", Color(0xFF38BDF8))
+    )
+
+    val demoRosters: Map<String, List<SquadPlayer>> = mapOf(
+        "a.k gladiator" to listOf(
+            SquadPlayer("Asif", "Bowler", 0),
+            SquadPlayer("Danish", "Bowler", 0),
+            SquadPlayer("Wasid", "Bowler", 0),
+            SquadPlayer("Sameer", "Batsman", 0),
+            SquadPlayer("Khizar", "Batsman", 0),
+            SquadPlayer("Sohail", "Batsman", 0),
+            SquadPlayer("Parvez", "Batsman", 0),
+            SquadPlayer("Shadman", "Batsman", 0),
+            SquadPlayer("Rizwan", "All rounder", 0),
+            SquadPlayer("Asif Khatri", "All rounder", 0)
+        ),
+        "lala army boom boom" to listOf(
+            SquadPlayer("Sunny", "Bowler", 0),
+            SquadPlayer("Imran", "Bowler", 0),
+            SquadPlayer("Abdullah", "Batsman", 0),
+            SquadPlayer("Zahid te", "Batsman", 0),
+            SquadPlayer("Shadab", "Batsman", 0),
+            SquadPlayer("Tausif", "Batsman", 0),
+            SquadPlayer("Gayasuddin", "Batsman", 0),
+            SquadPlayer("Salman", "All rounder", 0),
+            SquadPlayer("Javed", "All rounder", 0),
+            SquadPlayer("Adnan", "All rounder", 0)
+        )
+    )
+
+    val demoMatches: List<FixtureMatch> = listOf(
+        FixtureMatch(
+            time = "20 Dec · 1:00 AM",
+            group = "DEMO",
+            label = "DEMO · TTCL S5 Semi Final 2 · Turf 2 (5 Ov)",
+            teamA = "A.K Gladiator",
+            teamB = "Lala Army Boom Boom"
+        )
+    )
+
+    fun isDemoMatchId(matchId: String): Boolean =
+        matchId == DEMO_TTCL_MATCH_ID || matchId.startsWith("demo_")
+
+    fun matchIdFor(match: FixtureMatch?, index: Int): String =
+        if (match?.group.equals("DEMO", ignoreCase = true)) DEMO_TTCL_MATCH_ID else "match_$index"
 
     val pastChampions: List<PastChampion> = listOf(
         PastChampion("Season 1 (2023-24)", "Nawab", "Kings"),

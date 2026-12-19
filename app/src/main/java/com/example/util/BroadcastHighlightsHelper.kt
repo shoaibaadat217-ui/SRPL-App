@@ -123,6 +123,7 @@ object BroadcastHighlightsHelper {
                     DismissalType.CAUGHT -> if (fielderFull.isNotBlank()) "c $fielderFull b $bowlerFull" else "c & b $bowlerFull"
                     DismissalType.RUN_OUT -> if (ball.isDirectHit && fielderFull.isNotBlank()) "Direct Hit by $fielderFull" else "Run Out"
                     DismissalType.STUMPED -> if (fielderFull.isNotBlank()) "Stumped by $fielderFull" else "Stumped"
+                    DismissalType.NET_OUT -> "Top Net Out b $bowlerFull"
                     else -> "b $bowlerFull"
                 }
                 return BallBroadcastHighlight(
@@ -212,6 +213,15 @@ object BroadcastHighlightsHelper {
                     tone = BroadcastTone.WICKET,
                     outBatterName = outBatter
                 )
+                DismissalType.NET_OUT -> BallBroadcastHighlight(
+                    badgeTitle = "TOP NET OUT!",
+                    shotTag = "POWERPLAY WICKET",
+                    playerFullName = bowlerFull,
+                    quote = "Bowling PP me upar net laga — OUT!",
+                    subText = "$outBatter Top Net Out · b $bowlerFull",
+                    tone = BroadcastTone.WICKET,
+                    outBatterName = outBatter
+                )
                 else -> BallBroadcastHighlight(
                     badgeTitle = "WICKET!",
                     shotTag = "BIG BREAKTHROUGH",
@@ -254,10 +264,14 @@ object BroadcastHighlightsHelper {
             )
             ball.extraType == ExtraType.NO_BALL -> BallBroadcastHighlight(
                 badgeTitle = if (total > 1) "NO BALL + ${total - 1}" else "NO BALL!",
-                shotTag = "NO BALL FREE",
+                shotTag = "NO BALL EXTRA",
                 playerFullName = batterFull,
-                quote = "+$total Runs · Ball Count Nahi",
-                subText = "Batter Balls Count Nahi Hogi",
+                quote = if (ball.runsOffBat > 0) {
+                    "+$total Team (${ball.runsOffBat} Bat + 1 NB)"
+                } else {
+                    "+$total Extra · Batter Ball Count Hogi"
+                },
+                subText = "Batter: ${ball.runsOffBat} run (1 ball) · Over ball nahi",
                 tone = BroadcastTone.EXTRA
             )
             total > 0 -> BallBroadcastHighlight(

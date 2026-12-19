@@ -54,6 +54,9 @@ import com.example.data.model.FixtureMatch
 import com.example.data.model.MatchPhase
 import com.example.data.model.TeamInfo
 import com.example.data.model.shortTeamName
+import androidx.compose.runtime.CompositionLocalProvider
+import com.example.data.seed.SrplSeedData
+import com.example.ui.components.LocalDisablePlayerPhotos
 import com.example.ui.components.PlayerAvatarCircle
 import com.example.ui.components.TeamLogoImage
 import com.example.ui.components.resolvePhotoKey
@@ -74,11 +77,17 @@ fun MatchCenterScreen(
     val context = LocalContext.current
     val fixture = uiState.matches.getOrNull(matchIndex)
     val matchId = viewModel.matchIdFor(matchIndex)
+    val isDemoMatch = SrplSeedData.isDemoMatchId(matchId) || fixture?.group.equals("DEMO", ignoreCase = true)
+    val matchTeams = if (isDemoMatch) SrplSeedData.demoTeams else uiState.teams
+    val defaultMaxOvers = if (isDemoMatch) 5 else 4
+    val effectivePhotos = if (isDemoMatch) emptyMap() else uiState.playerPhotosByKey
     val record = uiState.scoredMatches[matchId]
     val canEdit = viewModel.canEditMatch(record)
 
     var selectedTab by rememberSaveable(matchId) { mutableIntStateOf(0) } // 0=Live, 1=Summary, 2=Scorecard, 3=Overs
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
+
+    CompositionLocalProvider(LocalDisablePlayerPhotos provides isDemoMatch) {
 
     Column(
         modifier = modifier
@@ -205,7 +214,8 @@ fun MatchCenterScreen(
                         MatchSetupView(
                             defaultTeamA = fixture?.teamA.orEmpty(),
                             defaultTeamB = fixture?.teamB.orEmpty(),
-                            allTeams = uiState.teams,
+                            allTeams = matchTeams,
+                            maxOvers = defaultMaxOvers,
                             onStartMatch = { tA, tB, tossW, tossD, s, ns, b ->
                                 viewModel.startMatch(
                                     matchId = matchId,
@@ -215,22 +225,23 @@ fun MatchCenterScreen(
                                     tossDecision = tossD,
                                     openingStriker = s,
                                     openingNonStriker = ns,
-                                    openingBowler = b
+                                    openingBowler = b,
+                                    maxOvers = defaultMaxOvers
                                 )
                             }
                         )
                     } else {
                         MatchUpcomingViewerCard(
                             fixture = fixture,
-                            allTeams = uiState.teams,
-                            playerPhotosByKey = uiState.playerPhotosByKey
+                            allTeams = matchTeams,
+                            playerPhotosByKey = effectivePhotos
                         )
                     }
                 } else {
                     LiveScorerView(
                         record = record,
-                        allTeams = uiState.teams,
-                        playerPhotosByKey = uiState.playerPhotosByKey,
+                        allTeams = matchTeams,
+                        playerPhotosByKey = effectivePhotos,
                         canEdit = canEdit,
                         isAdmin = uiState.isTournamentAdmin,
                         onTakeOverScoring = { viewModel.takeOverMatchScoring(matchId) },
@@ -244,14 +255,18 @@ fun MatchCenterScreen(
                             viewModel.startSecondInnings(matchId, s, ns, b)
                         },
                         onEndInningsEarly = { viewModel.endInningsEarly(matchId) },
-                        onSetManOfTheMatch = { viewModel.setManOfTheMatch(matchId, it) }
+                        onSetManOfTheMatch = { viewModel.setManOfTheMatch(matchId, it) },
+                        onSetBowlingPowerplayOver = { overNum ->
+                            viewModel.setBowlingPowerplayOver(matchId, overNum)
+                        }
                     )
                 }
             }
-            1 -> MatchSummaryTabView(record = record, playerPhotosByKey = uiState.playerPhotosByKey)
-            2 -> ScorecardTabView(record = record, allTeams = uiState.teams, playerPhotosByKey = uiState.playerPhotosByKey)
-            3 -> OversTabView(record = record, playerPhotosByKey = uiState.playerPhotosByKey)
+            1 -> MatchSummaryTabView(record = record, playerPhotosByKey = effectivePhotos)
+            2 -> ScorecardTabView(record = record, allTeams = matchTeams, playerPhotosByKey = effectivePhotos)
+            3 -> OversTabView(record = record, playerPhotosByKey = effectivePhotos)
         }
+    }
     }
 
     if (showResetDialog) {

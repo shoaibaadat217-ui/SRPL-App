@@ -81,7 +81,8 @@ service cloud.firestore {
           'openingBowler',
           'balls',
           'pendingBowlerOverride',
-          'manualStrikeSwaps'
+          'manualStrikeSwaps',
+          'bowlingPowerplayOver'
         ]) &&
         inn.battingTeam is string && inn.battingTeam.size() >= 1 && inn.battingTeam.size() <= 60 &&
         inn.bowlingTeam is string && inn.bowlingTeam.size() >= 1 && inn.bowlingTeam.size() <= 60 &&
@@ -90,6 +91,7 @@ service cloud.firestore {
         inn.openingBowler is string && inn.openingBowler.size() >= 1 && inn.openingBowler.size() <= 80 &&
         inn.manualStrikeSwaps is int && inn.manualStrikeSwaps >= 0 && inn.manualStrikeSwaps <= 1000 &&
         (!('pendingBowlerOverride' in inn) || (inn.pendingBowlerOverride is string && inn.pendingBowlerOverride.size() <= 80)) &&
+        (!('bowlingPowerplayOver' in inn) || (inn.bowlingPowerplayOver is int && inn.bowlingPowerplayOver >= 2 && inn.bowlingPowerplayOver <= 20)) &&
         inn.balls is list && inn.balls.size() <= 150 &&
         (inn.balls.size() == 0 || inn.balls[0] is map);
     }

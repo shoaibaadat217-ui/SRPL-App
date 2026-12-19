@@ -18,7 +18,8 @@ enum class DismissalType(val label: String, val creditedToBowler: Boolean) {
     RUN_OUT("Run Out", false),
     STUMPED("Stumped", true),
     LBW("LBW", true),
-    HIT_WICKET("Hit Wicket", true)
+    HIT_WICKET("Hit Wicket", true),
+    NET_OUT("Net Out (Top Net)", true)
 }
 
 @Serializable
@@ -63,7 +64,8 @@ data class InningsSetup(
     val openingBowler: String,
     val balls: List<BallEvent> = emptyList(),
     val pendingBowlerOverride: String? = null,
-    val manualStrikeSwaps: Int = 0
+    val manualStrikeSwaps: Int = 0,
+    val bowlingPowerplayOver: Int? = null
 )
 
 @Serializable
@@ -126,7 +128,9 @@ data class OverSummaryLine(
     val runsInOver: Int,
     val wicketsInOver: Int,
     val facedBy: List<String> = emptyList(),
-    val scoreAfterOver: String = ""
+    val scoreAfterOver: String = "",
+    val isBattingPowerplay: Boolean = false,
+    val isBowlingPowerplay: Boolean = false
 )
 
 data class InningsComputedSummary(
@@ -155,7 +159,11 @@ data class InningsComputedSummary(
     val hattrickBowler: String = "",
     val lastBall: BallEvent? = null,
     val lastBallOutBatterRuns: Int? = null,
-    val lastBallOutBatterBalls: Int? = null
+    val lastBallOutBatterBalls: Int? = null,
+    val currentOverNumber: Int = 1,
+    val isBattingPowerplay: Boolean = false,
+    val isBowlingPowerplay: Boolean = false,
+    val bowlingPowerplayOver: Int? = null
 ) {
     val oversDisplay: String
         get() = "${legalBalls / 6}.${legalBalls % 6}"

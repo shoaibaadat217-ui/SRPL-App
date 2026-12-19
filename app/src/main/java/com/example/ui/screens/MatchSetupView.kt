@@ -67,7 +67,8 @@ fun MatchSetupView(
         nonStriker: String,
         bowler: String
     ) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxOvers: Int = 4
 ) {
     val ext = LocalSrplColors.current
     val teamNames = allTeams.map { it.name }
@@ -118,10 +119,26 @@ fun MatchSetupView(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "MATCH SETUP · 4 OVERS",
+                    text = "MATCH SETUP · $maxOvers OVERS",
                     style = MaterialTheme.typography.titleMedium,
                     color = ext.gold
                 )
+                if (maxOvers >= 5) {
+                    Surface(
+                        color = ext.gold.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "⚡ Powerplay Rules: Over 1 = Batting PP · Over 2–$maxOvers me koi 1 over Bowling PP (upar net par laga to OUT!)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ext.gold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
 
                 val isPlaceholder = teamNames.none { sameTeam(it, defaultTeamA) } ||
                     teamNames.none { sameTeam(it, defaultTeamB) }

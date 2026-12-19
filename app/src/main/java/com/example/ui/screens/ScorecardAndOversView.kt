@@ -480,6 +480,20 @@ private fun OverTimelineCard(
                         color = ext.lavender
                     )
                 }
+                if (over.isBattingPowerplay || over.isBowlingPowerplay) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = (if (over.isBowlingPowerplay) ext.badRed else ext.gold).copy(alpha = 0.22f)
+                    ) {
+                        Text(
+                            text = if (over.isBowlingPowerplay) "BOWL PP" else "BAT PP",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (over.isBowlingPowerplay) ext.badRed else ext.gold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
             }
 
             Column(

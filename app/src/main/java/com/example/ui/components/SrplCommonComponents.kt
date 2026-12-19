@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,8 @@ fun resolvePhotoKey(playerName: String, photoMap: Map<String, String>): String {
     return ""
 }
 
+val LocalDisablePlayerPhotos = compositionLocalOf { false }
+
 @Composable
 fun PlayerAvatarCircle(
     name: String,
@@ -71,7 +74,8 @@ fun PlayerAvatarCircle(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalSrplColors.current
-    val cleanId = photoId.trim()
+    val disablePhotos = LocalDisablePlayerPhotos.current
+    val cleanId = if (disablePhotos) "" else photoId.trim()
     val localModel = if (cleanId.isNotBlank()) "file:///android_asset/photos/$cleanId.jpg" else null
     val driveFallback = if (cleanId.isNotBlank()) "https://drive.google.com/thumbnail?id=$cleanId&sz=w400" else null
 
@@ -201,9 +205,11 @@ fun PlayerPhotoBox(
     alignment: Alignment = BiasAlignment(0f, -0.45f)
 ) {
     val ext = LocalSrplColors.current
-    var currentModel by remember(photoId, assetModel) { mutableStateOf(assetModel) }
-    var triedFallback by remember(photoId) { mutableStateOf(false) }
-    var showInitials by remember(photoId, assetModel) { mutableStateOf(assetModel == null) }
+    val disablePhotos = LocalDisablePlayerPhotos.current
+    val effectiveAsset = if (disablePhotos) null else assetModel
+    var currentModel by remember(photoId, effectiveAsset) { mutableStateOf(effectiveAsset) }
+    var triedFallback by remember(photoId, disablePhotos) { mutableStateOf(false) }
+    var showInitials by remember(photoId, effectiveAsset) { mutableStateOf(effectiveAsset == null) }
 
     Box(
         modifier = modifier

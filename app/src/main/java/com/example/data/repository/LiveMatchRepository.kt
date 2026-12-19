@@ -330,6 +330,7 @@ class LiveMatchRepository(
             "openingBowler" to openingBowler.take(80),
             "manualStrikeSwaps" to manualStrikeSwaps.coerceIn(0, 1000),
             "pendingBowlerOverride" to pendingBowlerOverride?.take(80),
+            "bowlingPowerplayOver" to bowlingPowerplayOver?.coerceIn(2, 20),
             "balls" to balls.take(150).map { it.toFirestoreMap() }
         )
         @Suppress("UNCHECKED_CAST")
@@ -399,7 +400,8 @@ class LiveMatchRepository(
             openingBowler = map["openingBowler"] as? String ?: "",
             balls = rawBalls.map { parseBallMap(it) },
             pendingBowlerOverride = map["pendingBowlerOverride"] as? String,
-            manualStrikeSwaps = (map["manualStrikeSwaps"] as? Number)?.toInt() ?: 0
+            manualStrikeSwaps = (map["manualStrikeSwaps"] as? Number)?.toInt() ?: 0,
+            bowlingPowerplayOver = (map["bowlingPowerplayOver"] as? Number)?.toInt()
         )
     }
 

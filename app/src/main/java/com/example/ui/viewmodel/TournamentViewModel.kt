@@ -93,7 +93,7 @@ class TournamentViewModel(
         get() = isEmailAdmin || _isAdminAllowlisted.value || _isEmailScorerAllowlisted.value
 
     private val _teams = MutableStateFlow(SrplSeedData.defaultTeams)
-    private val _matches = MutableStateFlow(SrplSeedData.defaultMatches)
+    private val _matches = MutableStateFlow(SrplSeedData.defaultMatches + SrplSeedData.demoMatches)
     private val _playerPhotos = MutableStateFlow<Map<String, String>>(SrplSeedData.manualPhoto)
     private val _countdown = MutableStateFlow(computeCountdown())
     private val _isRefreshing = MutableStateFlow(false)
@@ -329,7 +329,8 @@ class TournamentViewModel(
         }
     }
 
-    fun matchIdFor(index: Int): String = "match_$index"
+    fun matchIdFor(index: Int): String =
+        SrplSeedData.matchIdFor(uiState.value.matches.getOrNull(index), index)
 
     fun startMatch(
         matchId: String,
@@ -571,6 +572,34 @@ class TournamentViewModel(
         }
     }
 
+    fun setBowlingPowerplayOver(matchId: String, overNumber: Int?) {
+        val existing = uiState.value.scoredMatches[matchId] ?: return
+        val normalizedOver = overNumber?.coerceIn(2, existing.maxOvers)
+        when (existing.phase) {
+            MatchPhase.INNINGS_1 -> {
+                val inn1 = existing.innings1 ?: return
+                saveMatchRecord(
+                    matchId,
+                    existing.copy(
+                        innings1 = inn1.copy(bowlingPowerplayOver = normalizedOver),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            MatchPhase.INNINGS_2 -> {
+                val inn2 = existing.innings2 ?: return
+                saveMatchRecord(
+                    matchId,
+                    existing.copy(
+                        innings2 = inn2.copy(bowlingPowerplayOver = normalizedOver),
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            else -> Unit
+        }
+    }
+
     fun endInningsEarly(matchId: String) {
         val existing = uiState.value.scoredMatches[matchId] ?: return
         when (existing.phase) {
@@ -673,7 +702,12 @@ class TournamentViewModel(
         val photosRes = repository.fetchAllPlayerPhotosOrFallback()
 
         teamsRes.onSuccess { if (it.isNotEmpty()) _teams.value = it }
-        matchesRes.onSuccess { if (it.isNotEmpty()) _matches.value = it }
+        matchesRes.onSuccess { fetched ->
+            if (fetched.isNotEmpty()) {
+                val withoutDupDemo = fetched.filterNot { it.group.equals("DEMO", ignoreCase = true) }
+                _matches.value = withoutDupDemo + SrplSeedData.demoMatches
+            }
+        }
         photosRes.onSuccess { photos ->
             if (photos.isNotEmpty()) {
                 _playerPhotos.value = photos

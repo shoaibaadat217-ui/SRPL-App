@@ -60,6 +60,7 @@ import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.PointsRow
 import com.example.data.model.sameTeam
 import com.example.data.model.shortTeamName
+import com.example.data.seed.SrplSeedData
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TeamLogoImage
 import com.example.ui.theme.LocalSrplColors
@@ -90,11 +91,12 @@ fun FixturesScreen(
 
     val indexedMatches = uiState.matches.mapIndexed { idx, m -> IndexedFixture(idx, m) }
     val filteredMatches = indexedMatches.filter { item ->
-        val rec = uiState.scoredMatches["match_${item.index}"]
+        val rec = uiState.scoredMatches[SrplSeedData.matchIdFor(item.match, item.index)]
         when (filterMode) {
             1 -> item.match.group == "L"
             2 -> item.match.group == "PO"
             3 -> rec != null && rec.phase != MatchPhase.NOT_STARTED
+            4 -> item.match.group == "DEMO"
             else -> true
         }
     }
@@ -271,7 +273,7 @@ fun FixturesScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val filters = listOf("All (${indexedMatches.size})", "League", "Playoffs", "Live / Scored")
+                        val filters = listOf("All (${indexedMatches.size})", "League", "Playoffs", "Live / Scored", "Demo")
                         filters.forEachIndexed { idx, label ->
                             FilterChip(
                                 selected = filterMode == idx,
@@ -404,7 +406,8 @@ private fun TimeSlotCard(
 
             matches.forEachIndexed { idx, item ->
                 val match = item.match
-                val record = scoredMatches["match_${item.index}"]
+                val record = scoredMatches[SrplSeedData.matchIdFor(match, item.index)]
+                val isDemo = match.group.equals("DEMO", ignoreCase = true)
                 val displayTeamA = record?.teamAOverride?.takeIf { it.isNotBlank() } ?: match.teamA
                 val displayTeamB = record?.teamBOverride?.takeIf { it.isNotBlank() } ?: match.teamB
 
@@ -463,19 +466,39 @@ private fun TimeSlotCard(
                         Text(
                             text = match.label.ifBlank { "Match ${item.index + 1}" },
                             style = MaterialTheme.typography.labelMedium,
-                            color = ext.lavender
+                            color = if (isDemo) ext.gold else ext.lavender
                         )
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = statusColor.copy(alpha = 0.18f)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = statusLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = statusColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
+                            if (isDemo) {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = ext.gold.copy(alpha = 0.2f),
+                                    border = BorderStroke(1.dp, ext.gold.copy(alpha = 0.65f))
+                                ) {
+                                    Text(
+                                        text = "DEMO · 5 OV",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = ext.gold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = statusColor.copy(alpha = 0.18f)
+                            ) {
+                                Text(
+                                    text = statusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = statusColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
 
