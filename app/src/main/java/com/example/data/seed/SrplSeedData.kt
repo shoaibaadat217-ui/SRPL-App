@@ -186,6 +186,15 @@ object SrplSeedData {
     )
 
     val manualPhoto: Map<String, String> = mapOf(
+        // Captains (already bundled in app/src/main/assets/photos/)
+        "tousif shaikh" to "1bCKNSD-nZRqocKYW44frp1JmgbSJnPe4",
+        "danish khan" to "1eZnFoosLbt2SQQIKimPaIsocTKCpCGUI",
+        "salman shaikh" to "10QijLVoBjOLYGG5tUbwGWmkNuoXIRFPh",
+        "sachin" to "1wAnh2DAUaRjg9DcdXfx2dN6bo38B16-w",
+        "sachin intenki" to "1wAnh2DAUaRjg9DcdXfx2dN6bo38B16-w",
+        "nadir khan" to "1UO3vcDcWM74Wo2DN6dxV5egTZt7kJ8CB",
+        "danish shaikh" to "1VmsGfWpIT2GtkmQFy-yYlcniiNVmBRyR",
+        // Manual photo overrides
         "piyush shekhar parte" to "piyush",
         "sarfaraz (abdul)" to "sarfaraz",
         "salman sarvaiya" to "salman",

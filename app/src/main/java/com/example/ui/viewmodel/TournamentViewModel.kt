@@ -670,13 +670,13 @@ class TournamentViewModel(
         _isRefreshing.value = true
         val teamsRes = repository.fetchTeamsOrFallback()
         val matchesRes = repository.fetchMatchesOrFallback()
-        val auctionRes = repository.fetchAuctionPlayersOrFallback()
+        val photosRes = repository.fetchAllPlayerPhotosOrFallback()
 
         teamsRes.onSuccess { if (it.isNotEmpty()) _teams.value = it }
         matchesRes.onSuccess { if (it.isNotEmpty()) _matches.value = it }
-        auctionRes.onSuccess { players ->
-            if (players.isNotEmpty()) {
-                _playerPhotos.value = CricketScorerEngine.buildPlayerPhotoMap(players)
+        photosRes.onSuccess { photos ->
+            if (photos.isNotEmpty()) {
+                _playerPhotos.value = photos
             }
         }
 

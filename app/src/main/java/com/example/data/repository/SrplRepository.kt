@@ -62,6 +62,11 @@ class SrplRepository(
         if (fetched.isNotEmpty()) fetched else SrplSeedData.defaultMatches
     }
 
+    suspend fun fetchAllPlayerPhotosOrFallback(): Result<Map<String, String>> = runCatching {
+        val fetched = networkClient.fetchAllPlayerPhotos()
+        if (fetched.isNotEmpty()) fetched else SrplSeedData.manualPhoto
+    }
+
     suspend fun fetchAuctionPlayersOrFallback(): Result<List<AuctionPlayer>> = runCatching {
         val fetched = networkClient.fetchAuctionPlayers()
         if (fetched.isNotEmpty()) fetched else SrplSeedData.applyAuctionList(emptyList())

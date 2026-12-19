@@ -677,7 +677,12 @@ object CricketScorerEngine {
             val cleanName = displayPlayerName(rawName).ifBlank { rawName.trim() }
             val key = normalizePlayerName(cleanName)
             val shortT = if (teamFull.isNotBlank()) shortTeamName(teamFull) else ""
-            val photoKey = SrplSeedData.manualPhoto[key] ?: photoOverrides[key] ?: ""
+            val photoKey = SrplSeedData.manualPhoto[key]
+                ?: photoOverrides[key]?.takeIf { it.isNotBlank() }
+                ?: photoOverrides.entries.firstOrNull { (k, v) ->
+                    k.length >= 4 && v.isNotBlank() && (key.startsWith(k) || k.startsWith(key))
+                }?.value
+                ?: ""
             val existing = players[key]
             if (existing != null) {
                 if (existing.teamName.isBlank() && shortT.isNotBlank()) {

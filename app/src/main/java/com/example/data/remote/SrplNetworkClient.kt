@@ -82,6 +82,28 @@ class SrplNetworkClient {
         }
     }
 
+    suspend fun fetchAllPlayerPhotos(): Map<String, String> {
+        val rows = fetchTabCsv("Auction")
+        val map = LinkedHashMap<String, String>()
+        SrplSeedData.manualPhoto.forEach { (k, v) ->
+            map[k.trim().lowercase()] = v
+        }
+        rows.forEach { row ->
+            val name = row.getOrNull(0)?.trim().orEmpty()
+            if (name.isEmpty()) return@forEach
+            val key = name.replace(Regex("\\s*\\(C\\)\\s*$", RegexOption.IGNORE_CASE), "")
+                .trim()
+                .lowercase()
+            if (key.isEmpty() || map.containsKey(key)) return@forEach
+            val rawPhoto = row.getOrNull(5)?.trim().orEmpty()
+            val id = extractDrivePhotoId(rawPhoto)
+            if (id.isNotBlank()) {
+                map[key] = id
+            }
+        }
+        return map
+    }
+
     suspend fun fetchAuctionPlayers(): List<AuctionPlayer> {
         val rows = fetchTabCsv("Auction")
         val parsed = rows.mapNotNull { row ->
