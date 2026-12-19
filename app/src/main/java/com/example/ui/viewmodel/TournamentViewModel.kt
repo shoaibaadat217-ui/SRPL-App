@@ -18,6 +18,7 @@ import com.example.data.model.TournamentLeaderboardState
 import com.example.data.model.sameTeam
 import com.example.data.model.shortTeamName
 import com.example.data.repository.LiveMatchRepository
+import com.example.data.repository.ScorerEmailEntry
 import com.example.data.repository.SrplRepository
 import com.example.data.seed.SrplSeedData
 import com.example.util.CricketScorerEngine
@@ -62,6 +63,11 @@ data class TournamentUiState(
     val currentUserName: String = "",
     val currentUserEmail: String = "",
     val isTournamentAdmin: Boolean = false,
+    val isPrimaryOwner: Boolean = false,
+    val scorerEmails: List<ScorerEmailEntry> = emptyList(),
+    val scorerStatusMessage: String? = null,
+    val scorerStatusIsError: Boolean = false,
+    val isUpdatingScorers: Boolean = false,
     val actionError: String? = null,
     val playerPhotosByKey: Map<String, String> = SrplSeedData.manualPhoto
 )
@@ -77,9 +83,14 @@ class TournamentViewModel(
     private val isEmailAdmin: Boolean =
         currentUserEmail.equals(ADMIN_EMAIL, ignoreCase = true)
     private val _isAdminAllowlisted = MutableStateFlow(false)
+    private val _isEmailScorerAllowlisted = MutableStateFlow(false)
+    private val _scorerEmails = MutableStateFlow<List<ScorerEmailEntry>>(emptyList())
+    private val _scorerStatusMessage = MutableStateFlow<String?>(null)
+    private val _scorerStatusIsError = MutableStateFlow(false)
+    private val _isUpdatingScorers = MutableStateFlow(false)
 
     val isTournamentAdmin: Boolean
-        get() = isEmailAdmin || _isAdminAllowlisted.value
+        get() = isEmailAdmin || _isAdminAllowlisted.value || _isEmailScorerAllowlisted.value
 
     private val _teams = MutableStateFlow(SrplSeedData.defaultTeams)
     private val _matches = MutableStateFlow(SrplSeedData.defaultMatches)
@@ -110,23 +121,38 @@ class TournamentViewModel(
                 initialValue = emptyMap<String, MatchScorecardRecord>() to CloudSyncState.Connecting
             )
 
+    private val scorerMetaFlow = combine(
+        _scorerEmails,
+        _scorerStatusMessage,
+        _scorerStatusIsError,
+        _isUpdatingScorers
+    ) { list, msg, isErr, busy ->
+        ScorerMetaState(list, msg, isErr, busy)
+    }
+
     val uiState: StateFlow<TournamentUiState> = combine(
         _teams,
         _matches,
         liveMatchesStream,
         _countdown,
         combine(
-            repository.storyLanguageFlow,
-            _isRefreshing,
-            _lastSyncedMs,
-            _usingFallback,
+            combine(
+                repository.storyLanguageFlow,
+                _isRefreshing,
+                _lastSyncedMs,
+                _usingFallback
+            ) { lang, ref, ts, fb -> SyncMetaState(lang, ref, ts, fb) },
             combine(
                 _actionError,
                 _isAdminAllowlisted,
+                _isEmailScorerAllowlisted,
                 _playerPhotos
-            ) { err, adminDoc, photos -> Triple(err, adminDoc, photos) }
-        ) { lang, ref, ts, fb, metaTriple ->
-            MetaState(lang, ref, ts, fb, metaTriple.first, isEmailAdmin || metaTriple.second, metaTriple.third)
+            ) { err, adminDoc, emailScorer, photos ->
+                AccessMetaState(err, isEmailAdmin || adminDoc || emailScorer, photos)
+            },
+            scorerMetaFlow
+        ) { syncMeta, accessMeta, scorerMeta ->
+            MetaState(syncMeta, accessMeta, scorerMeta)
         }
     ) { teams, matches, livePair, countdown, meta ->
         val scored = livePair.first
@@ -136,18 +162,28 @@ class TournamentViewModel(
             scoredMatches = scored,
             cloudSyncState = livePair.second,
             pointsTable = calculatePointsTable(teams, matches, scored),
-            leaderboard = CricketScorerEngine.computeTournamentLeaderboard(teams, matches, scored, meta.playerPhotos),
+            leaderboard = CricketScorerEngine.computeTournamentLeaderboard(
+                teams,
+                matches,
+                scored,
+                meta.access.playerPhotos
+            ),
             countdown = countdown,
-            storyLanguage = meta.lang,
-            isRefreshing = meta.isRefreshing,
-            lastSyncedMs = meta.lastSyncedMs,
-            usingFallbackData = meta.usingFallback,
+            storyLanguage = meta.sync.lang,
+            isRefreshing = meta.sync.isRefreshing,
+            lastSyncedMs = meta.sync.lastSyncedMs,
+            usingFallbackData = meta.sync.usingFallback,
             currentUserId = currentUserId,
             currentUserName = currentUserName,
             currentUserEmail = currentUserEmail,
-            isTournamentAdmin = meta.isAdmin,
-            actionError = meta.actionError,
-            playerPhotosByKey = meta.playerPhotos
+            isTournamentAdmin = meta.access.isAdmin,
+            isPrimaryOwner = isEmailAdmin,
+            scorerEmails = meta.scorer.entries,
+            scorerStatusMessage = meta.scorer.statusMessage,
+            scorerStatusIsError = meta.scorer.statusIsError,
+            isUpdatingScorers = meta.scorer.isUpdating,
+            actionError = meta.access.actionError,
+            playerPhotosByKey = meta.access.playerPhotos
         )
     }.stateIn(
         scope = viewModelScope,
@@ -167,7 +203,8 @@ class TournamentViewModel(
             currentUserId = currentUserId,
             currentUserName = currentUserName,
             currentUserEmail = currentUserEmail,
-            isTournamentAdmin = isEmailAdmin
+            isTournamentAdmin = isEmailAdmin,
+            isPrimaryOwner = isEmailAdmin
         )
     )
 
@@ -175,12 +212,94 @@ class TournamentViewModel(
         startCountdownTicker()
         startAutoSheetSync()
         checkAdminDoc()
+        observeScorerAccess()
     }
 
     private fun checkAdminDoc() {
         if (isEmailAdmin || currentUserId.isBlank()) return
         viewModelScope.launch {
             _isAdminAllowlisted.value = liveMatchRepository.isAdminAllowlisted(currentUserId)
+        }
+    }
+
+    private fun observeScorerAccess() {
+        if (isEmailAdmin) {
+            viewModelScope.launch {
+                liveMatchRepository.observeScorerEmails()
+                    .catch { error ->
+                        if (error is CancellationException) throw error
+                        Log.w(TAG, "Error observing scorer emails", error)
+                    }
+                    .collect { entries ->
+                        _scorerEmails.value = entries
+                    }
+            }
+        } else if (currentUserEmail.isNotBlank()) {
+            viewModelScope.launch {
+                liveMatchRepository.observeIsScorerEmailAllowlisted(currentUserEmail)
+                    .catch { error ->
+                        if (error is CancellationException) throw error
+                        Log.w(TAG, "Error observing own scorer status", error)
+                    }
+                    .collect { allowed ->
+                        _isEmailScorerAllowlisted.value = allowed
+                    }
+            }
+        }
+    }
+
+    fun clearScorerStatus() {
+        _scorerStatusMessage.value = null
+        _scorerStatusIsError.value = false
+    }
+
+    fun addScorerEmail(email: String, label: String) {
+        if (!isEmailAdmin) {
+            _scorerStatusMessage.value = "Sirf primary owner scorers add kar sakte hain."
+            _scorerStatusIsError.value = true
+            return
+        }
+        val normEmail = LiveMatchRepository.normalizeEmail(email)
+        if (!LiveMatchRepository.isValidEmailFormat(normEmail)) {
+            _scorerStatusMessage.value = "Valid Gmail / email address daalein (e.g. name@gmail.com)."
+            _scorerStatusIsError.value = true
+            return
+        }
+        if (normEmail.equals(ADMIN_EMAIL, ignoreCase = true)) {
+            _scorerStatusMessage.value = "Yeh aapka apna Owner email hai — full access pehle se hai."
+            _scorerStatusIsError.value = false
+            return
+        }
+        viewModelScope.launch {
+            _isUpdatingScorers.value = true
+            _scorerStatusMessage.value = null
+            val res = liveMatchRepository.addScorerEmail(normEmail, label)
+            res.onSuccess {
+                _scorerStatusMessage.value = "$normEmail ko full scoring access mil gaya!"
+                _scorerStatusIsError.value = false
+            }.onFailure { err ->
+                _scorerStatusMessage.value = err.message ?: "Scorer add nahi ho paya."
+                _scorerStatusIsError.value = true
+            }
+            _isUpdatingScorers.value = false
+        }
+    }
+
+    fun removeScorerEmail(email: String) {
+        if (!isEmailAdmin) return
+        val normEmail = LiveMatchRepository.normalizeEmail(email)
+        viewModelScope.launch {
+            _isUpdatingScorers.value = true
+            _scorerStatusMessage.value = null
+            val res = liveMatchRepository.removeScorerEmail(normEmail)
+            res.onSuccess {
+                _scorerStatusMessage.value = "$normEmail ka scoring access hata diya gaya."
+                _scorerStatusIsError.value = false
+            }.onFailure { err ->
+                _scorerStatusMessage.value = err.message ?: "Scorer remove nahi ho paya."
+                _scorerStatusIsError.value = true
+            }
+            _isUpdatingScorers.value = false
         }
     }
 
@@ -660,14 +779,30 @@ class TournamentViewModel(
         )
     }
 
-    private data class MetaState(
+    private data class SyncMetaState(
         val lang: StoryLanguage,
         val isRefreshing: Boolean,
         val lastSyncedMs: Long,
-        val usingFallback: Boolean,
+        val usingFallback: Boolean
+    )
+
+    private data class AccessMetaState(
         val actionError: String?,
         val isAdmin: Boolean,
         val playerPhotos: Map<String, String>
+    )
+
+    private data class ScorerMetaState(
+        val entries: List<ScorerEmailEntry>,
+        val statusMessage: String?,
+        val statusIsError: Boolean,
+        val isUpdating: Boolean
+    )
+
+    private data class MetaState(
+        val sync: SyncMetaState,
+        val access: AccessMetaState,
+        val scorer: ScorerMetaState
     )
 
     companion object {

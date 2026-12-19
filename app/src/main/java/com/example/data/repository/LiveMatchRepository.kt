@@ -25,6 +25,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+data class ScorerEmailEntry(
+    val email: String,
+    val label: String,
+    val addedBy: String,
+    val addedAtMs: Long
+)
+
 class LiveMatchRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
@@ -50,6 +57,104 @@ class LiveMatchRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.GET, docPath)
             false
+        }
+    }
+
+    fun observeIsScorerEmailAllowlisted(email: String): Flow<Boolean> = flow {
+        val normEmail = normalizeEmail(email)
+        if (!isValidEmailFormat(normEmail)) {
+            emit(false)
+            return@flow
+        }
+        val uid = requireUserId()
+        val docPath = "$COLLECTION_SCORER_EMAILS/$normEmail"
+        emitAll(
+            db.collection(COLLECTION_SCORER_EMAILS)
+                .document(normEmail)
+                .snapshots()
+                .map { it.exists() }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, docPath)
+                    }
+                    emit(false)
+                }
+        )
+    }
+
+    fun observeScorerEmails(): Flow<List<ScorerEmailEntry>> = flow {
+        val uid = requireUserId()
+        val path = COLLECTION_SCORER_EMAILS
+        emitAll(
+            db.collection(COLLECTION_SCORER_EMAILS)
+                .snapshots()
+                .map { querySnapshot ->
+                    querySnapshot.documents.mapNotNull { doc ->
+                        if (!doc.exists()) return@mapNotNull null
+                        val data = doc.data ?: return@mapNotNull null
+                        val ts = doc.getTimestamp("addedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ScorerEmailEntry(
+                            email = (data["email"] as? String)?.lowercase() ?: doc.id.lowercase(),
+                            label = data["label"] as? String ?: "",
+                            addedBy = data["addedBy"] as? String ?: "",
+                            addedAtMs = ts?.toDate()?.time ?: 0L
+                        )
+                    }.sortedWith(compareByDescending<ScorerEmailEntry> { it.addedAtMs }.thenBy { it.email })
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun addScorerEmail(email: String, label: String): Result<Unit> {
+        val normEmail = normalizeEmail(email)
+        val docPath = "$COLLECTION_SCORER_EMAILS/$normEmail"
+        return try {
+            val uid = requireUserId()
+            require(isValidEmailFormat(normEmail)) { "Valid Gmail / email address daalein." }
+            val payload = mapOf(
+                "email" to normEmail,
+                "label" to label.trim().take(60),
+                "addedBy" to uid,
+                "addedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection(COLLECTION_SCORER_EMAILS).document(normEmail).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeScorerEmail(email: String): Result<Unit> {
+        val normEmail = normalizeEmail(email)
+        val docPath = "$COLLECTION_SCORER_EMAILS/$normEmail"
+        return try {
+            requireUserId()
+            require(isValidEmailFormat(normEmail)) { "Invalid email address." }
+            db.collection(COLLECTION_SCORER_EMAILS).document(normEmail).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
         }
     }
 
@@ -323,7 +428,16 @@ class LiveMatchRepository(
 
     companion object {
         const val COLLECTION_LIVE_MATCHES = "live_matches"
+        const val COLLECTION_SCORER_EMAILS = "scorer_emails"
         const val TOURNAMENT_ID = "srpl_s4"
         private val VALID_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]+$")
+        private val EMAIL_REGEX = Regex("^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$")
+
+        fun normalizeEmail(email: String): String = email.trim().lowercase()
+
+        fun isValidEmailFormat(email: String): Boolean {
+            val norm = normalizeEmail(email)
+            return norm.length in 5..120 && EMAIL_REGEX.matches(norm)
+        }
     }
 }

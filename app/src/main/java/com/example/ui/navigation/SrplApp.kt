@@ -22,6 +22,9 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -42,6 +45,7 @@ import com.example.R
 import com.example.data.repository.LiveMatchRepository
 import com.example.data.repository.SrplRepository
 import com.example.ui.auth.findActivity
+import com.example.ui.components.ManageScorersDialog
 import com.example.ui.screens.FixturesScreen
 import com.example.ui.screens.LeaderboardScreen
 import com.example.ui.screens.MatchCenterScreen
@@ -105,6 +109,7 @@ fun SrplApp(
         windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
 
     val tournamentState by tournamentViewModel.uiState.collectAsStateWithLifecycle()
+    var showManageScorersDialog by remember { mutableStateOf(false) }
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -200,6 +205,14 @@ fun SrplApp(
                         onOpenMatchCenter = { idx ->
                             navController.navigate(SrplRoute.MatchCenter(idx))
                         },
+                        onOpenManageScorers = if (tournamentState.isPrimaryOwner) {
+                            {
+                                tournamentViewModel.clearScorerStatus()
+                                showManageScorersDialog = true
+                            }
+                        } else {
+                            null
+                        },
                         onSignOut = onSignOut,
                         contentPadding = innerPadding
                     )
@@ -221,5 +234,21 @@ fun SrplApp(
                 }
             }
         }
+    }
+
+    if (showManageScorersDialog && tournamentState.isPrimaryOwner) {
+        ManageScorersDialog(
+            scorerEmails = tournamentState.scorerEmails,
+            statusMessage = tournamentState.scorerStatusMessage,
+            statusIsError = tournamentState.scorerStatusIsError,
+            isUpdating = tournamentState.isUpdatingScorers,
+            onAddScorer = tournamentViewModel::addScorerEmail,
+            onRemoveScorer = tournamentViewModel::removeScorerEmail,
+            onClearStatus = tournamentViewModel::clearScorerStatus,
+            onDismiss = {
+                tournamentViewModel.clearScorerStatus()
+                showManageScorersDialog = false
+            }
+        )
     }
 }

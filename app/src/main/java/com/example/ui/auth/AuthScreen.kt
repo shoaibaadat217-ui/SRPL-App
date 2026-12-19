@@ -203,21 +203,22 @@ fun onGoogleSignInClicked(
                 credentialManager.getCredential(activity, fallbackRequest).credential
             } catch (e: GetCredentialCancellationException) {
                 val msg = e.errorMessage?.toString().orEmpty().ifBlank { e.message.orEmpty() }
+                val isNormalUserCancel = msg.isBlank() ||
+                    msg.contains("Cancelled by user", ignoreCase = true) ||
+                    msg.contains("Canceled by user", ignoreCase = true) ||
+                    msg.startsWith("[16]")
                 val looksLikeDeveloperError = msg.contains("28444") ||
                     msg.contains("developer", ignoreCase = true) ||
                     msg.contains("10:", ignoreCase = true) ||
-                    msg.contains("reauth", ignoreCase = true) ||
-                    msg.contains("failed", ignoreCase = true)
+                    msg.contains("reauth", ignoreCase = true)
                 if (looksLikeDeveloperError) {
                     onAuthError("Google Auth Config Error: $msg\nCheck neeche APK SHA-1 Firebase me match hai ya nahi.")
-                    return@launch
-                }
-                // Try fallback once when phone dismisses GetSignInWithGoogleOption immediately
-                if (msg.isNotBlank()) {
+                } else if (isNormalUserCancel) {
+                    Log.i("Auth", "Google Sign-In cancelled by user: $msg")
+                    onAuthCancelled()
+                } else {
                     Log.w("Auth", "Sign-In sheet closed with detail: $msg")
                     onAuthError("Sign-In band ho gaya: $msg")
-                } else {
-                    onAuthCancelled()
                 }
                 return@launch
             }

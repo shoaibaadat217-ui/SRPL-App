@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Scoreboard
@@ -80,6 +81,7 @@ fun FixturesScreen(
     onOpenMatchCenter: (Int) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onOpenManageScorers: (() -> Unit)? = null,
     onSignOut: (() -> Unit)? = null
 ) {
     val ext = LocalSrplColors.current
@@ -172,6 +174,18 @@ fun FixturesScreen(
                                         )
                                     }
                                 }
+                                if (uiState.isPrimaryOwner && onOpenManageScorers != null) {
+                                    IconButton(
+                                        onClick = onOpenManageScorers,
+                                        modifier = Modifier.testTag("manage_scorers_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PersonAdd,
+                                            contentDescription = "Manage scorers",
+                                            tint = ext.gold
+                                        )
+                                    }
+                                }
                                 if (onSignOut != null) {
                                     IconButton(
                                         onClick = onSignOut,
@@ -220,7 +234,11 @@ fun FixturesScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
-                        val roleLabel = if (uiState.isTournamentAdmin) "★ ADMIN SCORER" else "VIEW ONLY"
+                        val roleLabel = when {
+                            uiState.isPrimaryOwner -> "★ OWNER ADMIN"
+                            uiState.isTournamentAdmin -> "★ ADMIN SCORER"
+                            else -> "VIEW ONLY"
+                        }
                         val roleColor = if (uiState.isTournamentAdmin) ext.gold else ext.lavender
                         Surface(
                             shape = RoundedCornerShape(20.dp),

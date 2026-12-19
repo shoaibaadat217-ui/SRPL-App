@@ -244,3 +244,118 @@ test("Admins collection allows reading own admin doc only, and forbids list or c
   await assertFails(docAdminDb.collection("admins").get());
   await assertFails(viewerDb.collection("admins").doc(VIEWER_UID).set({ role: "admin" }));
 });
+
+test("Primary owner manages scorer_emails; added verified Gmail gets full scoring access and can be revoked", async () => {
+  const ownerDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "Shoaibaadat217@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const scorerEmail = "turfb.scorer@gmail.com";
+  const scorerUid = "scorer_uid_turfb";
+  const scorerDb = testEnv.authenticatedContext(scorerUid, {
+    email: "TurfB.Scorer@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const spoofScorerDb = testEnv.authenticatedContext("spoof_turfb", {
+    email: scorerEmail,
+    email_verified: false,
+  }).firestore();
+  const viewerDb = testEnv.authenticatedContext(VIEWER_UID, {
+    email: "otheruser@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  // Scorer can check their own non-existent allowlist doc (false), cannot list or read others
+  await assertSucceeds(scorerDb.collection("scorer_emails").doc(scorerEmail).get());
+  await assertFails(scorerDb.collection("scorer_emails").get());
+  await assertFails(viewerDb.collection("scorer_emails").doc(scorerEmail).get());
+
+  // Before adding, scorer cannot write matches
+  await assertFails(
+    scorerDb.collection("live_matches").doc("match_1").set(
+      validMatchPayload({ scorerId: scorerUid, scorerName: "Turf B Scorer" })
+    )
+  );
+
+  // Non-owner cannot add scorers
+  await assertFails(
+    viewerDb.collection("scorer_emails").doc(scorerEmail).set({
+      email: scorerEmail,
+      label: "Turf B",
+      addedBy: VIEWER_UID,
+      addedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Primary owner rejects uppercase email key or ghost field
+  await assertFails(
+    ownerDb.collection("scorer_emails").doc("Upper@Gmail.com").set({
+      email: "Upper@Gmail.com",
+      label: "Bad",
+      addedBy: ADMIN_UID,
+      addedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    ownerDb.collection("scorer_emails").doc(scorerEmail).set({
+      email: scorerEmail,
+      label: "Turf B",
+      addedBy: ADMIN_UID,
+      addedAt: new Date(Date.now() - 1000),
+      extraField: true,
+    })
+  );
+
+  // Primary owner adds scorer_email validly and can list
+  await assertSucceeds(
+    ownerDb.collection("scorer_emails").doc(scorerEmail).set({
+      email: scorerEmail,
+      label: "Turf B Scorer",
+      addedBy: ADMIN_UID,
+      addedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(ownerDb.collection("scorer_emails").get());
+
+  // Unverified spoof with same email STILL cannot write matches
+  await assertFails(
+    spoofScorerDb.collection("live_matches").doc("match_1").set(
+      validMatchPayload({ scorerId: "spoof_turfb" })
+    )
+  );
+
+  // Verified allowlisted scorer now has FULL scoring access (create, update, delete)
+  await assertSucceeds(
+    scorerDb.collection("live_matches").doc("match_1").set(
+      validMatchPayload({ scorerId: scorerUid, scorerName: "Turf B Scorer" })
+    )
+  );
+  await assertSucceeds(
+    scorerDb.collection("live_matches").doc("match_1").update({
+      phase: "INNINGS_BREAK",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Added scorer CANNOT manage scorer_emails list (owner-only)
+  await assertFails(scorerDb.collection("scorer_emails").get());
+  await assertFails(
+    scorerDb.collection("scorer_emails").doc("friend@gmail.com").set({
+      email: "friend@gmail.com",
+      label: "Unauthorized",
+      addedBy: scorerUid,
+      addedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(scorerDb.collection("scorer_emails").doc(scorerEmail).delete());
+
+  // Primary owner revokes scorer -> access immediately dropped
+  await assertSucceeds(ownerDb.collection("scorer_emails").doc(scorerEmail).delete());
+  await assertFails(
+    scorerDb.collection("live_matches").doc("match_1").update({
+      phase: "COMPLETED",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+});
+
