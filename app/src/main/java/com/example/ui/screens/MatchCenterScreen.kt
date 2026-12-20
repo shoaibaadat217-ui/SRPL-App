@@ -326,13 +326,13 @@ internal fun MatchUpcomingViewerCard(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         TeamLogoImage(teamName = teamA, size = 50.dp, isCircle = true)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(shortTeamName(teamA), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(shortTeamName(teamA), style = MaterialTheme.typography.titleMedium, color = ext.inkNavy)
                     }
                     Text("VS", style = MaterialTheme.typography.headlineMedium, color = ext.gold)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         TeamLogoImage(teamName = teamB, size = 50.dp, isCircle = true)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(shortTeamName(teamB), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(shortTeamName(teamB), style = MaterialTheme.typography.titleMedium, color = ext.inkNavy)
                     }
                 }
                 Surface(
@@ -390,7 +390,7 @@ internal fun MatchUpcomingViewerCard(
                                     size = 22.dp,
                                     borderColor = ext.gold.copy(alpha = 0.6f)
                                 )
-                                Text(p, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(p, style = MaterialTheme.typography.labelSmall, color = ext.inkNavy, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -407,7 +407,7 @@ internal fun MatchUpcomingViewerCard(
                                     size = 22.dp,
                                     borderColor = ext.gold.copy(alpha = 0.6f)
                                 )
-                                Text(p, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(p, style = MaterialTheme.typography.labelSmall, color = ext.inkNavy, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }

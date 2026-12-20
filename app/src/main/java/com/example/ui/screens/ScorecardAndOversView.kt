@@ -200,7 +200,7 @@ fun ScorecardTabView(
                                         text = batter.name + if (!batter.isOut) " *" else "",
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (!batter.isOut) ext.gold else Color.White
+                                        color = if (!batter.isOut) ext.gold else ext.inkNavy
                                     )
                                     Text(
                                         text = batter.dismissalText,
@@ -234,7 +234,7 @@ fun ScorecardTabView(
                         Text(
                             text = "${activeSummary.extrasTotal} (wd ${activeSummary.wides}, nb ${activeSummary.noBalls}, b ${activeSummary.byes}, lb ${activeSummary.legByes})",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White
+                            color = ext.inkNavy
                         )
                     }
                     Row(
@@ -283,7 +283,7 @@ fun ScorecardTabView(
                                         Text(
                                             text = "${fow.score}-${fow.wicketNumber} (${fow.batterName}, ${fow.overDisplay})",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
+                                            color = ext.inkNavy,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
@@ -354,7 +354,7 @@ fun ScorecardTabView(
                                     text = bowler.name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
+                                    color = ext.inkNavy,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -474,7 +474,7 @@ private fun OverTimelineCard(
                     text = "Ov ${over.overNumber}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = ext.inkNavy
                 )
                 if (over.scoreAfterOver.isNotBlank()) {
                     Text(
@@ -517,7 +517,7 @@ private fun OverTimelineCard(
                         text = facedText,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = ext.inkNavy,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -576,7 +576,7 @@ fun BallChipBadge(chip: String) {
         }
         else -> {
             bg = ext.cardInner
-            fg = Color.White
+            fg = ext.inkNavy
         }
     }
     Box(
@@ -635,7 +635,7 @@ private fun ScoreValCell(text: String, modifier: Modifier = Modifier, bold: Bool
         text = text,
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-        color = Color.White,
+        color = LocalSrplColors.current.inkNavy,
         textAlign = TextAlign.Center,
         modifier = modifier
     )

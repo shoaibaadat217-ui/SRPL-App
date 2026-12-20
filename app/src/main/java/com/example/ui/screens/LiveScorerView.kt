@@ -224,7 +224,7 @@ fun LiveScorerView(
                             Text(
                                 text = shortTeamName(activeSummary.battingTeam),
                                 style = MaterialTheme.typography.titleLarge,
-                                color = Color.White
+                                color = ext.inkNavy
                             )
                             Text(
                                 text = if (isInn2 && s2 != null) "2nd Innings" else "1st Innings",
@@ -347,7 +347,7 @@ fun LiveScorerView(
                                 "$hatBowler 2 lagatar wickets par hain — agla ball HAT-TRICK ball hai!"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White
+                            color = ext.inkNavy
                         )
                     }
                     Surface(
@@ -398,7 +398,7 @@ fun LiveScorerView(
                     Text(
                         text = record.resultSummary,
                         style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White,
+                        color = ext.inkNavy,
                         textAlign = TextAlign.Center
                     )
                     val autoHeroName = remember(record) {
@@ -478,7 +478,7 @@ fun LiveScorerView(
                     Text(
                         text = "${shortTeamName(s1.battingTeam)}: ${s1.totalRuns}/${s1.wickets} (${s1.oversDisplay} Ov)",
                         style = MaterialTheme.typography.titleLarge,
-                        color = Color.White
+                        color = ext.inkNavy
                     )
                     Text(
                         text = "${shortTeamName(s1.bowlingTeam)} ko jeetne ke liye ${s1.totalRuns + 1} runs chahiye (${record.maxOvers} overs).",
@@ -597,7 +597,7 @@ fun LiveScorerView(
                                 Text(
                                     text = activeSummary.currentBowler,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White
+                                    color = ext.inkNavy
                                 )
                             }
                         }
@@ -680,7 +680,7 @@ fun LiveScorerView(
                                             selectedContainerColor = ext.badRed,
                                             selectedLabelColor = Color.White,
                                             containerColor = ext.cardInner,
-                                            labelColor = if (isPast) ext.lavender.copy(alpha = 0.4f) else Color.White
+                                            labelColor = if (isPast) ext.inkLight else ext.inkNavy
                                         ),
                                         border = srplYellowChipBorder(isChosen),
                                         modifier = Modifier.testTag("bowling_pp_over_$ovNum")
@@ -916,7 +916,7 @@ fun LiveScorerView(
                             ) {
                                 Text(
                                     text = bowler,
-                                    color = if (maxedOut) ext.lavender.copy(alpha = 0.5f) else Color.White,
+                                    color = if (maxedOut) ext.inkLight else ext.inkNavy,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
@@ -1384,9 +1384,9 @@ fun LiveScorerView(
 @Composable
 private fun srplYellowChipColors() = FilterChipDefaults.filterChipColors(
     selectedContainerColor = LocalSrplColors.current.gold,
-    selectedLabelColor = Color(0xFF1A063B),
+    selectedLabelColor = Color.White,
     containerColor = LocalSrplColors.current.cardInner,
-    labelColor = Color.White
+    labelColor = LocalSrplColors.current.inkNavy
 )
 
 @Composable
@@ -1429,7 +1429,7 @@ private fun BatterLiveRow(
             Text(
                 text = if (isStriker) "$name *" else name,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (isStriker) ext.gold else Color.White,
+                color = if (isStriker) ext.gold else ext.inkNavy,
                 maxLines = 1
             )
         }
@@ -1438,7 +1438,7 @@ private fun BatterLiveRow(
             text = "$runs ($balls)  •  ${fours}×4  ${sixes}×6",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = ext.inkNavy
         )
     }
 }
@@ -1457,7 +1457,7 @@ private fun ScorePadButton(
         isExtra -> ext.borderPurple
         else -> ext.cardInner
     }
-    val fg = if (highlightGold) MaterialTheme.colorScheme.onPrimary else Color.White
+    val fg = if (highlightGold) Color.White else ext.inkNavy
 
     Button(
         onClick = onClick,

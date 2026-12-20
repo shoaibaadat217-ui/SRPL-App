@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,14 +24,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,18 +48,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
+import androidx.compose.ui.unit.sp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -63,7 +69,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import coil3.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.LocalSrplColors
@@ -212,13 +217,11 @@ fun onGoogleSignInClicked(
                     msg.contains("10:", ignoreCase = true) ||
                     msg.contains("reauth", ignoreCase = true)
                 if (looksLikeDeveloperError) {
-                    onAuthError("Google Auth Config Error: $msg\nCheck neeche APK SHA-1 Firebase me match hai ya nahi.")
+                    onAuthError("Google Auth Config Error: $msg\nCheck APK SHA-1 in Firebase.")
                 } else if (isNormalUserCancel) {
-                    Log.i("Auth", "Google Sign-In cancelled by user: $msg")
                     onAuthCancelled()
                 } else {
-                    Log.w("Auth", "Sign-In sheet closed with detail: $msg")
-                    onAuthError("Sign-In band ho gaya: $msg")
+                    onAuthError("Sign-In cancelled: $msg")
                 }
                 return@launch
             }
@@ -290,9 +293,7 @@ fun AuthScreen(
                 isCheckingAutoSignIn = false
                 onAuthSuccess()
             },
-            onUnauthenticated = {
-                isCheckingAutoSignIn = false
-            },
+            onUnauthenticated = { isCheckingAutoSignIn = false },
             scope = scope
         )
     }
@@ -302,185 +303,178 @@ fun AuthScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        ext.heroTop,
-                        ext.bgDeep,
-                        MaterialTheme.colorScheme.background
-                    )
+                    colors = listOf(Color(0xFFF9FAFD), Color(0xFFF2F4F8))
                 )
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(20.dp),
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center
     ) {
-        Card(
+        Column(
             modifier = Modifier
-                .widthIn(max = 480.dp)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = ext.cardElevated),
-            border = BorderStroke(1.5.dp, ext.gold.copy(alpha = 0.7f))
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Surface(
+                color = ext.mintSoft,
+                shape = RoundedCornerShape(999.dp)
             ) {
-                AsyncImage(
-                    model = "file:///android_asset/logo.png",
-                    contentDescription = stringResource(R.string.cd_league_logo),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(110.dp)
-                )
-
-                Text(
-                    text = "STAR BOYS PREMIER LEAGUE",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = ext.gold,
-                    textAlign = TextAlign.Center
-                )
-                Surface(
-                    color = ext.gold,
-                    shape = RoundedCornerShape(6.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Icon(Icons.Default.Verified, contentDescription = null, tint = ext.mintDeep, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = "SEASON 4 · LIVE SCOREBOARD",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        text = "₹0 FREE TESTING · AD-FREE",
+                        color = ext.mintDeep,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
+            }
 
-                Text(
-                    text = "On-the-spot ball-by-ball live scores, full CricHeroes scorecards, fixtures aur points table dekhne ya scoring karne ke liye Google se Sign in karein.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.lavender,
-                    textAlign = TextAlign.Center
-                )
+            Image(
+                painter = painterResource(id = R.drawable.img_gkh_welcome),
+                contentDescription = "GullyKeHeroes friends playing box cricket",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+                    .clip(RoundedCornerShape(28.dp))
+                    .shadow(12.dp, RoundedCornerShape(28.dp), ambientColor = ext.indigo.copy(alpha = 0.08f))
+            )
 
-                if (errorMessage != null || !sha1Matches) {
-                    Surface(
-                        color = ext.badDeep.copy(alpha = 0.28f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ext.badRed),
-                        modifier = Modifier.fillMaxWidth()
+            Spacer(Modifier.height(4.dp))
+
+            Text(
+                text = "GullyKeHeroes",
+                style = MaterialTheme.typography.displayMedium,
+                color = ext.inkNavy,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "Create leagues, add squads in seconds, assign friends as scorers & enjoy smooth ball-by-ball live scoring.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = ext.inkMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+
+            if (errorMessage != null || !sha1Matches) {
+                Surface(
+                    color = Color(0xFFFFF1F4),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, ext.badRed.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        if (errorMessage != null) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ext.badDeep,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        if (!sha1Matches && appSha1 != "Unavailable") {
+                            Text(
+                                text = "APK SHA-1 mismatch — copy and add to Firebase:\n$appSha1",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.inkNavy,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(appSha1))
+                                Toast.makeText(context, "APK SHA-1 copied!", Toast.LENGTH_SHORT).show()
+                            }
                         ) {
-                            if (errorMessage != null) {
-                                Text(
-                                    text = errorMessage.orEmpty(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                            if (!sha1Matches && appSha1 != "Unavailable") {
-                                Text(
-                                    text = "Is APK ka SHA-1 alag hai! GitHub me DEBUG_KEYSTORE_BASE64 save karke naya build chalayein ya ye SHA-1 Firebase me add karein:\n$appSha1",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ext.gold,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                            TextButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(appSha1))
-                                    Toast.makeText(context, "APK SHA-1 copied!", Toast.LENGTH_SHORT).show()
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Copy SHA-1",
-                                    tint = ext.gold,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Copy APK SHA-1",
-                                    color = ext.gold,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy SHA-1", tint = ext.indigo, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy APK SHA-1", color = ext.indigo, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Button(
-                    onClick = {
-                        errorMessage = null
-                        isSigningIn = true
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = {
-                                isSigningIn = false
-                                onAuthSuccess()
-                            },
-                            onAuthError = { msg ->
-                                isSigningIn = false
-                                errorMessage = msg
-                            },
-                            scope = scope,
-                            onAuthCancelled = {
-                                isSigningIn = false
-                            }
-                        )
-                    },
-                    enabled = !isSigningIn && !isCheckingAutoSignIn,
-                    shape = RoundedCornerShape(28.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ext.gold,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("google_sign_in_button")
-                ) {
-                    if (isSigningIn || isCheckingAutoSignIn) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.5.dp
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = if (isCheckingAutoSignIn) "Checking session..." else "Signing in...",
-                            fontWeight = FontWeight.Bold
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Login,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Sign in with Google",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-
-                Text(
-                    text = buildString {
-                        append("v${BuildConfig.VERSION_NAME}")
-                        if (BuildConfig.BUILD_NUMBER > 0) append(" · Build #${BuildConfig.BUILD_NUMBER}")
-                        if (sha1Matches) append(" · Verified Key")
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (sha1Matches) ext.okMint.copy(alpha = 0.85f) else ext.lavender.copy(alpha = 0.65f),
-                    textAlign = TextAlign.Center
-                )
             }
+
+            Spacer(Modifier.height(6.dp))
+
+            Button(
+                onClick = {
+                    errorMessage = null
+                    isSigningIn = true
+                    onGoogleSignInClicked(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = {
+                            isSigningIn = false
+                            onAuthSuccess()
+                        },
+                        onAuthError = { msg ->
+                            isSigningIn = false
+                            errorMessage = msg
+                        },
+                        scope = scope,
+                        onAuthCancelled = { isSigningIn = false }
+                    )
+                },
+                enabled = !isSigningIn && !isCheckingAutoSignIn,
+                shape = RoundedCornerShape(999.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ext.inkNavy,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .shadow(12.dp, RoundedCornerShape(999.dp), ambientColor = ext.inkNavy.copy(alpha = 0.25f))
+                    .testTag("google_sign_in_button")
+            ) {
+                if (isSigningIn || isCheckingAutoSignIn) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.5.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = if (isCheckingAutoSignIn) "Checking session..." else "Signing in...",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else {
+                    Text(
+                        text = "Continue with Google",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = buildString {
+                    append("v${BuildConfig.VERSION_NAME}")
+                    if (BuildConfig.BUILD_NUMBER > 0) append(" · Build #${BuildConfig.BUILD_NUMBER}")
+                    if (sha1Matches) append(" · Verified Key")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.inkLight,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }

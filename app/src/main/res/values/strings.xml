@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">SRPL Season 4</string>
-    <string name="league_title">Star Boys Premier League</string>
-    <string name="season_label">SEASON 4</string>
-    <string name="tagline">New Captains, New Rules, New Generation</string>
+    <string name="app_name">GullyKeHeroes</string>
+    <string name="league_title">GullyKeHeroes</string>
+    <string name="season_label">FREE TESTING</string>
+    <string name="tagline">Apni Gali, Apna Tournament — Ad-Free Live Scoring</string>
     <string name="event_schedule">24 December 2026  •  10:00 PM – 4:00 AM</string>
     <string name="register_cta">Register Karo</string>
     <string name="fixtures_cta">Fixtures &amp; Scorecard</string>

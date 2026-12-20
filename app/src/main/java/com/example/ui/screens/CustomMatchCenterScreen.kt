@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -74,24 +75,28 @@ fun CustomMatchCenterScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.White)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ext.gold)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ext.inkNavy)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "${shortTeamName(record.teamAOverride)} vs ${shortTeamName(record.teamBOverride)}",
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
+                        color = ext.inkNavy,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${tournament.name} · ${matchEntry.label.ifBlank { "${record.maxOvers} Overs" }}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ext.lavender,
+                        color = ext.inkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -217,9 +222,9 @@ fun CustomMatchCenterScreen(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            containerColor = ext.cardElevated,
-            title = { Text("Reset Match Scorecard?", color = ext.gold, fontWeight = FontWeight.Bold) },
-            text = { Text("Sari balls aur scores reset ho jayenge taaki toss se dobara start kar sakein.", color = Color.White) },
+            containerColor = Color.White,
+            title = { Text("Reset Match Scorecard?", color = ext.inkNavy, fontWeight = FontWeight.Bold) },
+            text = { Text("All balls and scores will be cleared so you can restart from the toss.", color = ext.inkMuted) },
             confirmButton = {
                 TextButton(
                     onClick = {

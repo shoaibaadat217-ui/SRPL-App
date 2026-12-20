@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/srpl_launcher_icon_1797503006675"
+        android:drawable="@drawable/ic_gkh_fg_art"
         android:gravity="center" />
 </layer-list>

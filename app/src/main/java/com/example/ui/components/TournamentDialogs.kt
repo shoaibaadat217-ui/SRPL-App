@@ -68,14 +68,14 @@ import com.example.ui.theme.LocalSrplColors
 
 @Composable
 private fun darkFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
-    focusedBorderColor = LocalSrplColors.current.gold,
+    focusedTextColor = LocalSrplColors.current.inkNavy,
+    unfocusedTextColor = LocalSrplColors.current.inkNavy,
+    focusedBorderColor = LocalSrplColors.current.indigo,
     unfocusedBorderColor = LocalSrplColors.current.borderPurple,
-    focusedLabelColor = LocalSrplColors.current.gold,
-    unfocusedLabelColor = LocalSrplColors.current.lavender,
-    cursorColor = LocalSrplColors.current.gold,
-    focusedContainerColor = LocalSrplColors.current.inputBg,
+    focusedLabelColor = LocalSrplColors.current.indigo,
+    unfocusedLabelColor = LocalSrplColors.current.inkMuted,
+    cursorColor = LocalSrplColors.current.indigo,
+    focusedContainerColor = Color.White,
     unfocusedContainerColor = LocalSrplColors.current.inputBg
 )
 
@@ -95,17 +95,17 @@ private fun RuleSwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = ext.lavender)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ext.inkNavy)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = ext.inkMuted)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = ext.gold,
-                uncheckedThumbColor = ext.lavender,
-                uncheckedTrackColor = ext.inputBg
+                checkedThumbColor = Color.White,
+                checkedTrackColor = ext.mint,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = ext.borderPurple
             )
         )
     }
@@ -241,7 +241,7 @@ fun CreateTournamentDialog(
                     Text("Custom Scoring Rules", style = MaterialTheme.typography.labelLarge, color = ext.gold, fontWeight = FontWeight.Bold)
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Batting Powerplay Overs:", style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.weight(1f))
+                        Text("Batting Powerplay Overs:", style = MaterialTheme.typography.bodySmall, color = ext.inkNavy, modifier = Modifier.weight(1f))
                         listOf(0, 1, 2).forEach { count ->
                             FilterChip(
                                 selected = battingPpOvers == count,
@@ -523,7 +523,7 @@ fun AddEditTeamDialog(
                                     .background(Color(hex))
                                     .border(
                                         width = if (selected) 3.dp else 1.dp,
-                                        color = if (selected) Color.White else Color.Transparent,
+                                        color = if (selected) ext.inkNavy else Color.Transparent,
                                         shape = CircleShape
                                     )
                                     .clickable { colorHex = hex }
@@ -812,7 +812,7 @@ fun TournamentScorersDialog(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(scEmail, style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.weight(1f))
+                                Text(scEmail, style = MaterialTheme.typography.bodySmall, color = ext.inkNavy, modifier = Modifier.weight(1f))
                                 IconButton(onClick = { onRemoveScorer(scEmail) }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Remove scorer", tint = ext.badRed)
                                 }
@@ -875,7 +875,7 @@ fun TournamentRulesDialog(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Batting PP:", style = MaterialTheme.typography.bodySmall, color = Color.White, modifier = Modifier.weight(1f))
+                    Text("Batting PP:", style = MaterialTheme.typography.bodySmall, color = ext.inkNavy, modifier = Modifier.weight(1f))
                     listOf(0, 1, 2).forEach { cnt ->
                         FilterChip(
                             selected = batPp == cnt,

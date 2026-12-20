@@ -119,7 +119,7 @@ fun MatchSummaryTabView(
                                 text = record.resultSummary,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = ext.inkNavy
                             )
                         }
                     }
@@ -137,7 +137,7 @@ fun MatchSummaryTabView(
                     text = "Heroes of the match",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = ext.inkNavy
                 )
                 if (record.phase != MatchPhase.COMPLETED) {
                     Surface(
@@ -200,7 +200,7 @@ fun MatchHeroesEmbeddedSection(
             text = "Heroes of the match",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
-            color = Color.White
+            color = LocalSrplColors.current.inkNavy
         )
         cards.forEach { card ->
             MatchHeroPhotoCard(
@@ -348,7 +348,7 @@ private fun MatchHeroPhotoCard(
                             text = card.playerName,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
+                            color = ext.inkNavy,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -374,7 +374,7 @@ private fun MatchHeroPhotoCard(
                             text = card.statsLine,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = ext.inkNavy
                         )
                     }
 
@@ -407,8 +407,8 @@ private fun MatchHeroPhotoCard(
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, Color(0xFF26C6DA).copy(alpha = 0.7f)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0xFF26C6DA).copy(alpha = 0.12f),
-                        contentColor = Color.White
+                        containerColor = ext.skySoft,
+                        contentColor = ext.inkNavy
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {

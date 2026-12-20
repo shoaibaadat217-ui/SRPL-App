@@ -182,7 +182,7 @@ fun MatchSetupView(
                             Text(
                                 text = shortTeamName(selectedTeamA),
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.White
+                                color = ext.inkNavy
                             )
                         }
                         Text("VS", style = MaterialTheme.typography.headlineMedium, color = ext.gold)
@@ -192,7 +192,7 @@ fun MatchSetupView(
                             Text(
                                 text = shortTeamName(selectedTeamB),
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.White
+                                color = ext.inkNavy
                             )
                         }
                     }
@@ -214,7 +214,7 @@ fun MatchSetupView(
                                 selectedContainerColor = ext.gold,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                                 containerColor = ext.cardInner,
-                                labelColor = Color.White
+                                labelColor = ext.inkNavy
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -236,7 +236,7 @@ fun MatchSetupView(
                                 selectedContainerColor = ext.gold,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                                 containerColor = ext.cardInner,
-                                labelColor = Color.White
+                                labelColor = ext.inkNavy
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -341,8 +341,8 @@ fun PlayerDropdown(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = ext.gold,
                 unfocusedBorderColor = ext.borderPurple,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
+                focusedTextColor = ext.inkNavy,
+                unfocusedTextColor = ext.inkNavy
             ),
             modifier = Modifier
                 .menuAnchor(MenuAnchorType.PrimaryNotEditable)
@@ -355,7 +355,7 @@ fun PlayerDropdown(
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(option, color = Color.White) },
+                    text = { Text(option, color = ext.inkNavy) },
                     onClick = {
                         onSelect(option)
                         expanded = false
@@ -391,8 +391,8 @@ private fun TeamDropdown(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = ext.gold,
                 unfocusedBorderColor = ext.borderPurple,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
+                focusedTextColor = ext.inkNavy,
+                unfocusedTextColor = ext.inkNavy
             ),
             modifier = Modifier
                 .menuAnchor(MenuAnchorType.PrimaryNotEditable)
@@ -405,7 +405,7 @@ private fun TeamDropdown(
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(shortTeamName(option), color = Color.White) },
+                    text = { Text(shortTeamName(option), color = ext.inkNavy) },
                     onClick = {
                         onSelect(option)
                         expanded = false
