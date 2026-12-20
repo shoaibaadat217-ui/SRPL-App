@@ -14,7 +14,8 @@ data class TeamInfo(
     val name: String,
     val captain: String,
     val group: String = "",
-    val color: Color = SrplGold
+    val color: Color = SrplGold,
+    val players: List<String> = emptyList()
 )
 
 data class SquadPlayer(

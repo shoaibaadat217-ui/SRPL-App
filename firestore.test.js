@@ -411,4 +411,196 @@ test("Demo TTCL 5-over match supports bowlingPowerplayOver and rejects invalid v
   );
 });
 
+function validTournamentPayload(ownerUid, overrides = {}) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    ownerId: ownerUid,
+    ownerEmail: "organizer@gmail.com",
+    name: "Mumbai Night Box Cup",
+    city: "Mumbai",
+    venue: "Ansa Turf 2",
+    format: "BOX_TURF",
+    defaultOvers: 5,
+    battingPpOvers: 1,
+    bowlingPpCount: 1,
+    netOutEnabled: true,
+    noBallCountsBatterBall: true,
+    wideCountsBatterBall: false,
+    isPublic: true,
+    planTier: "FREE_TEST",
+    scorerEmails: ["scorer@gmail.com"],
+    teams: [
+      {
+        id: "tm_1",
+        name: "Gladiators",
+        shortName: "Gladiators",
+        captain: "Ahmed",
+        group: "A",
+        colorHex: 0xFFFFC61A,
+        players: ["Asif", "Danish", "Sameer"],
+      },
+      {
+        id: "tm_2",
+        name: "Boom Boom",
+        shortName: "Boom Boom",
+        captain: "Bobby",
+        group: "A",
+        colorHex: 0xFF38BDF8,
+        players: ["Sunny", "Imran", "Salman"],
+      },
+    ],
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function validCustomMatchPayload(tournamentId, ownerUid, overrides = {}) {
+  const now = new Date(Date.now() - 1500);
+  return {
+    tournamentId,
+    ownerId: ownerUid,
+    isPublic: true,
+    scorerEmails: ["scorer@gmail.com"],
+    label: "Match 1",
+    group: "L",
+    timeLabel: "10:00 PM",
+    scorerId: ownerUid,
+    scorerName: "Organizer",
+    teamAOverride: "Gladiators",
+    teamBOverride: "Boom Boom",
+    maxOvers: 5,
+    tossWinner: "Gladiators",
+    tossDecision: "BAT",
+    phase: "NOT_STARTED",
+    resultSummary: "",
+    winnerTeam: "",
+    manOfTheMatch: "",
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+test("Multi-tournament platform: any user can create own tournament, delegate scorer, isolate edits, and serve public live scores", async () => {
+  const orgUid = "org_uid_100";
+  const otherUid = "other_uid_200";
+  const scorerUid = "scorer_uid_300";
+
+  const orgDb = testEnv.authenticatedContext(orgUid, {
+    email: "organizer@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const otherDb = testEnv.authenticatedContext(otherUid, {
+    email: "stranger@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const scorerDb = testEnv.authenticatedContext(scorerUid, {
+    email: "scorer@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const publicDb = testEnv.unauthenticatedContext().firestore();
+
+  const tid = "t_test_box_cup";
+  const mid = "m_match_1";
+
+  // Unauthenticated cannot create tournament
+  await assertFails(
+    publicDb.collection("tournaments").doc(tid).set(validTournamentPayload(orgUid))
+  );
+
+  // Spoofed ownerId MUST fail
+  await assertFails(
+    otherDb.collection("tournaments").doc(tid).set(validTournamentPayload(orgUid))
+  );
+
+  // Organizer creates own tournament
+  await assertSucceeds(
+    orgDb.collection("tournaments").doc(tid).set(validTournamentPayload(orgUid))
+  );
+
+  // Public & other users can read/list public tournaments, CANNOT update or delete
+  await assertSucceeds(publicDb.collection("tournaments").where("isPublic", "==", true).get());
+  await assertSucceeds(publicDb.collection("tournaments").doc(tid).get());
+  await assertFails(
+    otherDb.collection("tournaments").doc(tid).update({
+      name: "Hacked Cup",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(otherDb.collection("tournaments").doc(tid).delete());
+
+  // Delegated scorer CANNOT edit tournament ownership/settings, only matches
+  await assertFails(
+    scorerDb.collection("tournaments").doc(tid).update({
+      name: "Renamed By Scorer",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Stranger CANNOT create match inside organizer's tournament
+  await assertFails(
+    otherDb
+      .collection("tournaments")
+      .doc(tid)
+      .collection("matches")
+      .doc(mid)
+      .set(validCustomMatchPayload(tid, orgUid))
+  );
+
+  // Owner creates match; delegated scorer can score it, but CANNOT alter scorerEmails/isPublic
+  await assertSucceeds(
+    orgDb
+      .collection("tournaments")
+      .doc(tid)
+      .collection("matches")
+      .doc(mid)
+      .set(validCustomMatchPayload(tid, orgUid))
+  );
+
+  await assertSucceeds(
+    publicDb.collection("tournaments").doc(tid).collection("matches").where("isPublic", "==", true).get()
+  );
+
+  await assertSucceeds(
+    scorerDb
+      .collection("tournaments")
+      .doc(tid)
+      .collection("matches")
+      .doc(mid)
+      .update({
+        phase: "INNINGS_1",
+        updatedAt: new Date(Date.now() - 400),
+      })
+  );
+
+  await assertFails(
+    scorerDb
+      .collection("tournaments")
+      .doc(tid)
+      .collection("matches")
+      .doc(mid)
+      .update({
+        isPublic: false,
+        updatedAt: new Date(Date.now() - 300),
+      })
+  );
+
+  // Stranger cannot score or delete
+  await assertFails(
+    otherDb
+      .collection("tournaments")
+      .doc(tid)
+      .collection("matches")
+      .doc(mid)
+      .update({
+        phase: "COMPLETED",
+        updatedAt: new Date(Date.now() - 200),
+      })
+  );
+  await assertFails(
+    otherDb.collection("tournaments").doc(tid).collection("matches").doc(mid).delete()
+  );
+});
+
 

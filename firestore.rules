@@ -31,6 +31,30 @@ service cloud.firestore {
         request.auth.token.email.lower() == 'shoaibaadat217@gmail.com';
     }
 
+    function isVerifiedEmailInList(emails) {
+      return isSignedIn() &&
+        emails is list &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email.lower() in emails;
+    }
+
+    function isTournamentDocOwner(data) {
+      return isSignedIn() && (
+        data.ownerId == request.auth.uid ||
+        isPrimaryOwner()
+      );
+    }
+
+    function isTournamentDocEditor(data) {
+      return isSignedIn() && (
+        data.ownerId == request.auth.uid ||
+        isPrimaryOwner() ||
+        isVerifiedEmailInList(data.scorerEmails)
+      );
+    }
+
     function isValidScorerEmailKey(emailKey) {
       return emailKey is string &&
         emailKey.size() >= 5 &&
@@ -149,6 +173,94 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidTournament(data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'ownerId', 'ownerEmail', 'name', 'city', 'venue', 'format',
+          'defaultOvers', 'battingPpOvers', 'bowlingPpCount', 'netOutEnabled',
+          'noBallCountsBatterBall', 'wideCountsBatterBall', 'isPublic',
+          'planTier', 'scorerEmails', 'teams', 'createdAt', 'updatedAt'
+        ]) &&
+        keys.size() == 18 &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerEmail is string && data.ownerEmail.size() <= 120 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.city is string && data.city.size() <= 40 &&
+        data.venue is string && data.venue.size() <= 80 &&
+        data.format is string && data.format in ['BOX_TURF', 'TENNIS_BALL', 'TAPE_BALL', 'LEATHER_BALL', 'GULLY'] &&
+        data.defaultOvers is int && data.defaultOvers >= 1 && data.defaultOvers <= 20 &&
+        data.battingPpOvers is int && data.battingPpOvers >= 0 && data.battingPpOvers <= 6 &&
+        data.bowlingPpCount is int && data.bowlingPpCount >= 0 && data.bowlingPpCount <= 2 &&
+        data.netOutEnabled is bool &&
+        data.noBallCountsBatterBall is bool &&
+        data.wideCountsBatterBall is bool &&
+        data.isPublic is bool &&
+        data.planTier is string && data.planTier in ['FREE_TEST', 'TOURNAMENT_PASS', 'MEGA_LEAGUE'] &&
+        data.scorerEmails is list && data.scorerEmails.size() <= 25 &&
+        data.teams is list && data.teams.size() <= 32 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCustomMatch(tournamentId, data) {
+      let keys = data.keys();
+      return keys.hasAll([
+          'tournamentId', 'ownerId', 'isPublic', 'scorerEmails', 'label',
+          'group', 'timeLabel', 'scorerId', 'scorerName', 'teamAOverride',
+          'teamBOverride', 'maxOvers', 'tossWinner', 'tossDecision', 'phase',
+          'resultSummary', 'winnerTeam', 'manOfTheMatch', 'createdAt', 'updatedAt'
+        ]) &&
+        keys.size() == 20 + ('innings1' in data ? 1 : 0) + ('innings2' in data ? 1 : 0) &&
+        data.tournamentId == tournamentId &&
+        data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.isPublic is bool &&
+        data.scorerEmails is list && data.scorerEmails.size() <= 25 &&
+        data.label is string && data.label.size() <= 80 &&
+        data.group in ['L', 'PO', 'FRIENDLY'] &&
+        data.timeLabel is string && data.timeLabel.size() <= 40 &&
+        data.scorerId is string && data.scorerId.size() <= 128 &&
+        data.scorerName is string && data.scorerName.size() <= 80 &&
+        data.teamAOverride is string && data.teamAOverride.size() <= 60 &&
+        data.teamBOverride is string && data.teamBOverride.size() <= 60 &&
+        data.maxOvers is int && data.maxOvers >= 1 && data.maxOvers <= 20 &&
+        data.tossWinner is string && data.tossWinner.size() <= 60 &&
+        data.tossDecision in ['BAT', 'BOWL'] &&
+        data.phase in ['NOT_STARTED', 'INNINGS_1', 'INNINGS_BREAK', 'INNINGS_2', 'COMPLETED'] &&
+        (!('innings1' in data) || isValidInningsMap(data.innings1)) &&
+        (!('innings2' in data) || isValidInningsMap(data.innings2)) &&
+        data.resultSummary is string && data.resultSummary.size() <= 160 &&
+        data.winnerTeam is string && data.winnerTeam.size() <= 60 &&
+        data.manOfTheMatch is string && data.manOfTheMatch.size() <= 80 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCustomMatchCreate(tournamentId, data) {
+      let tid = tournamentId;
+      let tData = get(/databases/$(database)/documents/tournaments/$(tid)).data;
+      return isValidId(tid) &&
+        isValidCustomMatch(tid, data) &&
+        exists(/databases/$(database)/documents/tournaments/$(tid)) &&
+        data.ownerId == tData.ownerId &&
+        (
+          data.ownerId == request.auth.uid ||
+          isPrimaryOwner() ||
+          isVerifiedEmailInList(tData.scorerEmails)
+        );
+    }
+
+    function isValidCustomMatchUpdate(tournamentId, oldData, newData) {
+      let isOwner = oldData.ownerId == request.auth.uid || isPrimaryOwner();
+      let isEditor = isOwner || isVerifiedEmailInList(oldData.scorerEmails);
+      return isEditor &&
+        newData.tournamentId == oldData.tournamentId &&
+        newData.ownerId == oldData.ownerId &&
+        newData.createdAt == oldData.createdAt &&
+        (isOwner || (newData.isPublic == oldData.isPublic && newData.scorerEmails == oldData.scorerEmails)) &&
+        isValidCustomMatch(tournamentId, newData);
+    }
+
+    // Legacy SRPL Season 4 Admin & Scorer allowlists (untouched for Dec 24 tournament)
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
       allow list, write: if false;
@@ -169,8 +281,7 @@ service cloud.firestore {
       allow delete: if isPrimaryOwner();
     }
 
-    // Public Cricbuzz-style read access scoped to srpl_s4 tournamentId;
-    // ALL fixture/scorecard writes are strictly restricted to verified Tournament Admin(s).
+    // Legacy SRPL Season 4 Live Matches (public read, admin write — untouched for Dec 24)
     match /live_matches/{matchId} {
       allow get: if isValidId(matchId) && (resource == null || existing().tournamentId == 'srpl_s4');
       allow list: if existing().tournamentId == 'srpl_s4';
@@ -207,6 +318,60 @@ service cloud.firestore {
       allow delete: if isSignedIn() &&
         isTournamentAdmin() &&
         isValidId(matchId);
+    }
+
+    // Global Multi-Tournament Platform
+    match /tournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId) && (
+        resource == null ||
+        existing().isPublic == true ||
+        isTournamentDocEditor(existing())
+      );
+
+      allow list: if existing().isPublic == true || isTournamentDocEditor(existing());
+
+      allow create: if isSignedIn() &&
+        isValidId(tournamentId) &&
+        isValidTournament(incoming()) &&
+        incoming().ownerId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+        isValidId(tournamentId) &&
+        isTournamentDocOwner(existing()) &&
+        isValidTournament(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isSignedIn() &&
+        isValidId(tournamentId) &&
+        isTournamentDocOwner(existing());
+
+      match /matches/{matchId} {
+        allow get: if isValidId(tournamentId) && isValidId(matchId) && (
+          resource == null ||
+          existing().isPublic == true ||
+          isTournamentDocEditor(existing())
+        );
+
+        allow list: if isValidId(tournamentId) && (
+          existing().isPublic == true ||
+          isTournamentDocEditor(existing())
+        );
+
+        allow create: if isSignedIn() &&
+          isValidId(matchId) &&
+          isValidCustomMatchCreate(tournamentId, incoming());
+
+        allow update: if isSignedIn() &&
+          isValidId(tournamentId) &&
+          isValidId(matchId) &&
+          isValidCustomMatchUpdate(tournamentId, existing(), incoming());
+
+        allow delete: if isSignedIn() &&
+          isValidId(tournamentId) &&
+          isValidId(matchId) &&
+          isTournamentDocEditor(existing());
+      }
     }
   }
 }

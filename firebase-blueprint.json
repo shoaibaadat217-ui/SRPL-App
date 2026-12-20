@@ -5,90 +5,27 @@
       "description": "Real-time ball-by-ball cricket match scorecard and status for SRPL Season 4 fixtures.",
       "type": "object",
       "properties": {
-        "tournamentId": {
-          "type": "string",
-          "description": "Fixed tournament identifier (srpl_s4) used for scoped live queries."
-        },
-        "scorerId": {
-          "type": "string",
-          "description": "Authenticated Firebase UID of the Tournament Admin scoring this match."
-        },
-        "scorerName": {
-          "type": "string",
-          "description": "Display name of the Tournament Admin scorer."
-        },
-        "teamAOverride": {
-          "type": "string",
-          "description": "Selected or fixture Team A name."
-        },
-        "teamBOverride": {
-          "type": "string",
-          "description": "Selected or fixture Team B name."
-        },
-        "maxOvers": {
-          "type": "integer",
-          "description": "Maximum overs per innings (4 for SRPL Season 4)."
-        },
-        "tossWinner": {
-          "type": "string",
-          "description": "Team that won the toss."
-        },
-        "tossDecision": {
-          "type": "string",
-          "enum": ["BAT", "BOWL"],
-          "description": "Toss decision."
-        },
-        "phase": {
-          "type": "string",
-          "enum": ["NOT_STARTED", "INNINGS_1", "INNINGS_BREAK", "INNINGS_2", "COMPLETED"],
-          "description": "Current match phase."
-        },
-        "innings1": {
-          "type": "object",
-          "description": "First innings setup and ball-by-ball event list."
-        },
-        "innings2": {
-          "type": "object",
-          "description": "Second innings setup and ball-by-ball event list."
-        },
-        "resultSummary": {
-          "type": "string",
-          "description": "Formatted match winner and margin summary."
-        },
-        "winnerTeam": {
-          "type": "string",
-          "description": "Winning team name."
-        },
-        "manOfTheMatch": {
-          "type": "string",
-          "description": "Man of the Match player name."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when match scoring started (FieldValue.serverTimestamp())."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of latest ball/score update (FieldValue.serverTimestamp())."
-        }
+        "tournamentId": { "type": "string" },
+        "scorerId": { "type": "string" },
+        "scorerName": { "type": "string" },
+        "teamAOverride": { "type": "string" },
+        "teamBOverride": { "type": "string" },
+        "maxOvers": { "type": "integer" },
+        "tossWinner": { "type": "string" },
+        "tossDecision": { "type": "string", "enum": ["BAT", "BOWL"] },
+        "phase": { "type": "string", "enum": ["NOT_STARTED", "INNINGS_1", "INNINGS_BREAK", "INNINGS_2", "COMPLETED"] },
+        "innings1": { "type": "object" },
+        "innings2": { "type": "object" },
+        "resultSummary": { "type": "string" },
+        "winnerTeam": { "type": "string" },
+        "manOfTheMatch": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "tournamentId",
-        "scorerId",
-        "scorerName",
-        "teamAOverride",
-        "teamBOverride",
-        "maxOvers",
-        "tossWinner",
-        "tossDecision",
-        "phase",
-        "resultSummary",
-        "winnerTeam",
-        "manOfTheMatch",
-        "createdAt",
-        "updatedAt"
+        "tournamentId", "scorerId", "scorerName", "teamAOverride", "teamBOverride",
+        "maxOvers", "tossWinner", "tossDecision", "phase", "resultSummary",
+        "winnerTeam", "manOfTheMatch", "createdAt", "updatedAt"
       ]
     },
     "AdminRecord": {
@@ -96,25 +33,95 @@
       "description": "Admin allowlist marker document keyed by Firebase Auth UID.",
       "type": "object",
       "properties": {
-        "role": {
-          "type": "string",
-          "description": "Admin role label."
-        }
+        "role": { "type": "string" }
       }
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Self-serve multi-tenant cricket tournament with embedded teams, custom scoring rules, and delegated scorer emails.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "name": { "type": "string" },
+        "city": { "type": "string" },
+        "venue": { "type": "string" },
+        "format": { "type": "string", "enum": ["BOX_TURF", "TENNIS_BALL", "TAPE_BALL", "LEATHER_BALL", "GULLY"] },
+        "defaultOvers": { "type": "integer" },
+        "battingPpOvers": { "type": "integer" },
+        "bowlingPpCount": { "type": "integer" },
+        "netOutEnabled": { "type": "boolean" },
+        "noBallCountsBatterBall": { "type": "boolean" },
+        "wideCountsBatterBall": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "planTier": { "type": "string", "enum": ["FREE_TEST", "TOURNAMENT_PASS", "MEGA_LEAGUE"] },
+        "scorerEmails": { "type": "array", "items": { "type": "string" } },
+        "teams": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "ownerEmail", "name", "city", "venue", "format",
+        "defaultOvers", "battingPpOvers", "bowlingPpCount", "netOutEnabled",
+        "noBallCountsBatterBall", "wideCountsBatterBall", "isPublic", "planTier",
+        "scorerEmails", "teams", "createdAt", "updatedAt"
+      ]
+    },
+    "CustomMatch": {
+      "title": "CustomMatch",
+      "description": "Scheduled or live match inside a custom tournament with denormalized visibility and scorerEmails for zero-lookup rules.",
+      "type": "object",
+      "properties": {
+        "tournamentId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "isPublic": { "type": "boolean" },
+        "scorerEmails": { "type": "array", "items": { "type": "string" } },
+        "label": { "type": "string" },
+        "group": { "type": "string", "enum": ["L", "PO", "FRIENDLY"] },
+        "timeLabel": { "type": "string" },
+        "scorerId": { "type": "string" },
+        "scorerName": { "type": "string" },
+        "teamAOverride": { "type": "string" },
+        "teamBOverride": { "type": "string" },
+        "maxOvers": { "type": "integer" },
+        "tossWinner": { "type": "string" },
+        "tossDecision": { "type": "string", "enum": ["BAT", "BOWL"] },
+        "phase": { "type": "string", "enum": ["NOT_STARTED", "INNINGS_1", "INNINGS_BREAK", "INNINGS_2", "COMPLETED"] },
+        "innings1": { "type": "object" },
+        "innings2": { "type": "object" },
+        "resultSummary": { "type": "string" },
+        "winnerTeam": { "type": "string" },
+        "manOfTheMatch": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tournamentId", "ownerId", "isPublic", "scorerEmails", "label", "group",
+        "timeLabel", "scorerId", "scorerName", "teamAOverride", "teamBOverride",
+        "maxOvers", "tossWinner", "tossDecision", "phase", "resultSummary",
+        "winnerTeam", "manOfTheMatch", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/live_matches/{matchId}": {
-      "schema": {
-        "$ref": "#/entities/LiveMatch"
-      },
-      "description": "Real-time live match scorecards readable by public browser/app spectators and writable exclusively by verified Tournament Admins."
+      "schema": { "$ref": "#/entities/LiveMatch" },
+      "description": "Legacy SRPL Season 4 live matches readable publicly and writable by verified SRPL admins/scorers."
     },
     "/admins/{adminId}": {
-      "schema": {
-        "$ref": "#/entities/AdminRecord"
-      },
-      "description": "Optional extra Tournament Admin UID allowlist."
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Optional extra SRPL Season 4 Admin UID allowlist."
+    },
+    "/scorer_emails/{emailKey}": {
+      "description": "SRPL Season 4 delegated scorer emails managed by primary owner."
+    },
+    "/tournaments/{tournamentId}": {
+      "schema": { "$ref": "#/entities/Tournament" },
+      "description": "Multi-tenant global tournaments with embedded teams, custom rules, and scorer emails."
+    },
+    "/tournaments/{tournamentId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/CustomMatch" },
+      "description": "Live matches scoped to a custom tournament with denormalized visibility and scorerEmails."
     }
   }
 }

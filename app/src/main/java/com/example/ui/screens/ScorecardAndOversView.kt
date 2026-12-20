@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.InningsComputedSummary
 import com.example.data.model.MatchScorecardRecord
+import com.example.data.model.ScoringRulesConfig
 import com.example.data.model.TeamInfo
 import com.example.data.model.shortTeamName
 import com.example.ui.components.PlayerAvatarCircle
@@ -58,7 +59,8 @@ fun ScorecardTabView(
     record: MatchScorecardRecord?,
     allTeams: List<TeamInfo>,
     playerPhotosByKey: Map<String, String> = emptyMap(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rules: ScoringRulesConfig? = null
 ) {
     val ext = LocalSrplColors.current
     if (record == null || record.innings1 == null) {
@@ -66,8 +68,8 @@ fun ScorecardTabView(
         return
     }
 
-    val s1 = CricketScorerEngine.computeInnings(record.innings1, record.maxOvers)
-    val s2 = record.innings2?.let { CricketScorerEngine.computeInnings(it, record.maxOvers, s1.totalRuns + 1) }
+    val s1 = CricketScorerEngine.computeInnings(record.innings1, record.maxOvers, rules = rules)
+    val s2 = record.innings2?.let { CricketScorerEngine.computeInnings(it, record.maxOvers, s1.totalRuns + 1, rules = rules) }
 
     var selectedInnings by rememberSaveable(record.matchId, s2 != null) {
         mutableIntStateOf(if (s2 != null) 2 else 1)
@@ -380,7 +382,8 @@ fun ScorecardTabView(
 fun OversTabView(
     record: MatchScorecardRecord?,
     playerPhotosByKey: Map<String, String> = emptyMap(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    rules: ScoringRulesConfig? = null
 ) {
     val ext = LocalSrplColors.current
     if (record == null || record.innings1 == null) {
@@ -388,8 +391,8 @@ fun OversTabView(
         return
     }
 
-    val s1 = CricketScorerEngine.computeInnings(record.innings1, record.maxOvers)
-    val s2 = record.innings2?.let { CricketScorerEngine.computeInnings(it, record.maxOvers, s1.totalRuns + 1) }
+    val s1 = CricketScorerEngine.computeInnings(record.innings1, record.maxOvers, rules = rules)
+    val s2 = record.innings2?.let { CricketScorerEngine.computeInnings(it, record.maxOvers, s1.totalRuns + 1, rules = rules) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),

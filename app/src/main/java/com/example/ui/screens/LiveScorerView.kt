@@ -76,6 +76,7 @@ import com.example.data.model.DismissalType
 import com.example.data.model.ExtraType
 import com.example.data.model.MatchPhase
 import com.example.data.model.MatchScorecardRecord
+import com.example.data.model.ScoringRulesConfig
 import com.example.data.model.TeamInfo
 import com.example.data.model.shortTeamName
 import com.example.ui.components.GoldOutlinedButton
@@ -118,14 +119,18 @@ fun LiveScorerView(
     onEndInningsEarly: () -> Unit,
     onSetManOfTheMatch: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onSetBowlingPowerplayOver: (Int?) -> Unit = {}
+    onSetBowlingPowerplayOver: (Int?) -> Unit = {},
+    rules: ScoringRulesConfig? = null
 ) {
     val ext = LocalSrplColors.current
     val context = LocalContext.current
 
     val inn1 = record.innings1 ?: return
-    val s1 = CricketScorerEngine.computeInnings(inn1, record.maxOvers)
-    val s2 = record.innings2?.let { CricketScorerEngine.computeInnings(it, record.maxOvers, s1.totalRuns + 1) }
+    val s1 = CricketScorerEngine.computeInnings(inn1, record.maxOvers, rules = rules)
+    val s2 = record.innings2?.let { CricketScorerEngine.computeInnings(it, record.maxOvers, s1.totalRuns + 1, rules = rules) }
+    val showPowerplayUi = if (rules != null) (rules.battingPpOvers > 0 || rules.bowlingPpCount > 0) else (record.maxOvers >= 5)
+    val showBowlingPpPicker = if (rules != null) rules.bowlingPpCount > 0 else (record.maxOvers >= 5)
+    val allowNetOut = rules?.netOutEnabled ?: true
 
     val isInn2 = record.phase == MatchPhase.INNINGS_2 || record.phase == MatchPhase.COMPLETED
     val activeSummary = if (isInn2 && s2 != null) s2 else s1
@@ -273,12 +278,17 @@ fun LiveScorerView(
                     )
                 }
 
-                if (record.maxOvers >= 5 && record.phase != MatchPhase.COMPLETED && record.phase != MatchPhase.INNINGS_BREAK) {
+                if (showPowerplayUi && record.phase != MatchPhase.COMPLETED && record.phase != MatchPhase.INNINGS_BREAK) {
                     val ppText = when {
-                        activeSummary.isBattingPowerplay -> "⚡ BATTING POWERPLAY · OVER 1"
-                        activeSummary.isBowlingPowerplay -> "🔥 BOWLING POWERPLAY · OVER ${activeSummary.currentOverNumber} · TOP NET = OUT"
-                        activeSummary.bowlingPowerplayOver != null -> "Powerplay: Ov 1 Batting PP · Ov ${activeSummary.bowlingPowerplayOver} Bowling PP"
-                        else -> "Powerplay: Ov 1 Batting PP · Bowling PP abhi select nahi hua"
+                        activeSummary.isBattingPowerplay -> "⚡ BATTING POWERPLAY · OVER ${activeSummary.currentOverNumber}"
+                        activeSummary.isBowlingPowerplay -> if (allowNetOut) {
+                            "🔥 BOWLING POWERPLAY · OVER ${activeSummary.currentOverNumber} · TOP NET = OUT"
+                        } else {
+                            "🔥 BOWLING POWERPLAY · OVER ${activeSummary.currentOverNumber}"
+                        }
+                        activeSummary.bowlingPowerplayOver != null -> "Powerplay: Bowl PP Over ${activeSummary.bowlingPowerplayOver}"
+                        showBowlingPpPicker -> "Powerplay: Bowling PP abhi select nahi hua"
+                        else -> "Powerplay: First ${rules?.battingPpOvers ?: 1} Over Batting PP"
                     }
                     val ppColor = when {
                         activeSummary.isBowlingPowerplay -> ext.badRed
@@ -625,7 +635,7 @@ fun LiveScorerView(
                         }
                     }
 
-                    if (record.maxOvers >= 5 && canEdit && !activeSummary.isComplete) {
+                    if (showBowlingPpPicker && record.maxOvers >= 2 && canEdit && !activeSummary.isComplete) {
                         val completedOversCount = activeSummary.legalBalls / 6
                         val selectedBowlPp = activeSummary.bowlingPowerplayOver
                         val isSelectedBowlPpStarted = selectedBowlPp != null && (
@@ -1054,7 +1064,7 @@ fun LiveScorerView(
         val allowedTypes = when (deliveryExtra) {
             ExtraType.WIDE -> listOf(DismissalType.STUMPED, DismissalType.RUN_OUT)
             ExtraType.NO_BALL -> listOf(DismissalType.RUN_OUT)
-            else -> if (activeSummary.isBowlingPowerplay) {
+            else -> if (activeSummary.isBowlingPowerplay && allowNetOut) {
                 listOf(DismissalType.NET_OUT) + DismissalType.entries.filter { it != DismissalType.NET_OUT }
             } else {
                 DismissalType.entries.filter { it != DismissalType.NET_OUT }

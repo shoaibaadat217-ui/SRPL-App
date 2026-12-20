@@ -288,7 +288,7 @@ fun MatchCenterScreen(
 }
 
 @Composable
-private fun MatchUpcomingViewerCard(
+internal fun MatchUpcomingViewerCard(
     fixture: FixtureMatch?,
     allTeams: List<TeamInfo>,
     playerPhotosByKey: Map<String, String>

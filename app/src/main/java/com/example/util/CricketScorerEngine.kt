@@ -18,6 +18,7 @@ import com.example.data.model.MatchScorecardRecord
 import com.example.data.model.OverSummaryLine
 import com.example.data.model.PlayerLeaderboardEntry
 import com.example.data.model.PlayerMatchStatLine
+import com.example.data.model.ScoringRulesConfig
 import com.example.data.model.TeamInfo
 import com.example.data.model.TournamentLeaderboardState
 import com.example.data.model.sameTeam
@@ -34,9 +35,14 @@ object CricketScorerEngine {
         val short = shortTeamName(teamName).lowercase()
         val teamInfo = teams.find { shortTeamName(it.name).equals(short, ignoreCase = true) }
         val captainName = teamInfo?.captain?.takeIf { it.isNotBlank() }?.let { "$it (C)" }
-        val auctionPlayers = SrplSeedData.rosters[short]?.map { it.name }
-            ?: SrplSeedData.demoRosters[short]?.map { it.name }
-            ?: emptyList()
+        val customPlayers = teamInfo?.players.orEmpty().filter { it.isNotBlank() }
+        val auctionPlayers = if (customPlayers.isNotEmpty()) {
+            customPlayers
+        } else {
+            SrplSeedData.rosters[short]?.map { it.name }
+                ?: SrplSeedData.demoRosters[short]?.map { it.name }
+                ?: emptyList()
+        }
         val combined = buildList {
             if (captainName != null) add(captainName)
             auctionPlayers.forEach { p ->
@@ -56,7 +62,8 @@ object CricketScorerEngine {
     fun computeInnings(
         setup: InningsSetup,
         maxOvers: Int = 4,
-        targetRuns: Int? = null
+        targetRuns: Int? = null,
+        rules: ScoringRulesConfig? = null
     ): InningsComputedSummary {
         var totalRuns = 0
         var wickets = 0
@@ -129,12 +136,17 @@ object CricketScorerEngine {
                 }
                 ExtraType.WIDE -> {
                     wides += ball.extraRuns
+                    if (rules?.wideCountsBatterBall == true) {
+                        bStriker.balls += 1
+                    }
                     bBowler.runsConceded += ball.extraRuns
                 }
                 ExtraType.NO_BALL -> {
                     noBalls += ball.extraRuns
-                    // No Ball par batsman ki ball count hogi (dot par bhi); batsman ko sirf bat wale runs milenge
-                    bStriker.balls += 1
+                    // No Ball rule: defaults to counting batter's ball (dot included); only bat runs go to batter
+                    if (rules?.noBallCountsBatterBall != false) {
+                        bStriker.balls += 1
+                    }
                     bStriker.runs += ball.runsOffBat
                     if (ball.runsOffBat == 4) bStriker.fours += 1
                     if (ball.runsOffBat == 6) bStriker.sixes += 1
@@ -290,10 +302,11 @@ object CricketScorerEngine {
             else -> ""
         }
 
-        val hasPowerplay = maxOvers >= 5
-        val bowlPpOver = if (hasPowerplay) setup.bowlingPowerplayOver else null
-        val isActiveBattingPp = hasPowerplay && currentOverNumber == 1
-        val isActiveBowlingPp = hasPowerplay && bowlPpOver != null && currentOverNumber == bowlPpOver
+        val batPpOvers = rules?.battingPpOvers ?: if (maxOvers >= 5) 1 else 0
+        val bowlPpEnabled = (rules?.bowlingPpCount ?: if (maxOvers >= 5) 1 else 0) > 0
+        val bowlPpOver = if (bowlPpEnabled) setup.bowlingPowerplayOver else null
+        val isActiveBattingPp = batPpOvers > 0 && currentOverNumber in 1..batPpOvers
+        val isActiveBowlingPp = bowlPpEnabled && bowlPpOver != null && currentOverNumber == bowlPpOver
 
         return InningsComputedSummary(
             battingTeam = setup.battingTeam,
@@ -318,8 +331,8 @@ object CricketScorerEngine {
                     wicketsInOver = it.wickets,
                     facedBy = it.facedBy.toList(),
                     scoreAfterOver = it.scoreAfterOver,
-                    isBattingPowerplay = hasPowerplay && it.overNumber == 1,
-                    isBowlingPowerplay = hasPowerplay && bowlPpOver == it.overNumber
+                    isBattingPowerplay = batPpOvers > 0 && it.overNumber in 1..batPpOvers,
+                    isBowlingPowerplay = bowlPpEnabled && bowlPpOver == it.overNumber
                 )
             },
             currentStriker = striker,
@@ -679,7 +692,9 @@ object CricketScorerEngine {
         teams: List<TeamInfo>,
         matches: List<FixtureMatch>,
         scoredMatches: Map<String, MatchScorecardRecord>,
-        photoOverrides: Map<String, String> = emptyMap()
+        photoOverrides: Map<String, String> = emptyMap(),
+        useSrplPhotos: Boolean = true,
+        matchLabelsById: Map<String, String> = emptyMap()
     ): TournamentLeaderboardState {
         val players = linkedMapOf<String, MutablePlayerAccum>()
 
@@ -692,12 +707,14 @@ object CricketScorerEngine {
             val cleanName = displayPlayerName(rawName).ifBlank { rawName.trim() }
             val key = normalizePlayerName(cleanName)
             val shortT = if (teamFull.isNotBlank()) shortTeamName(teamFull) else ""
-            val photoKey = SrplSeedData.manualPhoto[key]
-                ?: photoOverrides[key]?.takeIf { it.isNotBlank() }
-                ?: photoOverrides.entries.firstOrNull { (k, v) ->
-                    k.length >= 4 && v.isNotBlank() && (key.startsWith(k) || k.startsWith(key))
-                }?.value
-                ?: ""
+            val photoKey = if (useSrplPhotos) {
+                SrplSeedData.manualPhoto[key]
+                    ?: photoOverrides[key]?.takeIf { it.isNotBlank() }
+                    ?: photoOverrides.entries.firstOrNull { (k, v) ->
+                        k.length >= 4 && v.isNotBlank() && (key.startsWith(k) || k.startsWith(key))
+                    }?.value
+                    ?: ""
+            } else ""
             val existing = players[key]
             if (existing != null) {
                 if (existing.teamName.isBlank() && shortT.isNotBlank()) {
@@ -732,13 +749,24 @@ object CricketScorerEngine {
                     isCaptain = true
                 )
             }
-            SrplSeedData.rosters[shortKey].orEmpty().forEach { sp ->
-                ensurePlayer(
-                    rawName = sp.name,
-                    teamFull = team.name,
-                    role = sp.role,
-                    isCaptain = sp.name.equals(team.captain, ignoreCase = true)
-                )
+            if (team.players.isNotEmpty()) {
+                team.players.filter { it.isNotBlank() }.forEach { playerName ->
+                    ensurePlayer(
+                        rawName = playerName,
+                        teamFull = team.name,
+                        role = if (playerName.equals(team.captain, ignoreCase = true)) "Captain" else "Player",
+                        isCaptain = playerName.equals(team.captain, ignoreCase = true)
+                    )
+                }
+            } else {
+                SrplSeedData.rosters[shortKey].orEmpty().forEach { sp ->
+                    ensurePlayer(
+                        rawName = sp.name,
+                        teamFull = team.name,
+                        role = sp.role,
+                        isCaptain = sp.name.equals(team.captain, ignoreCase = true)
+                    )
+                }
             }
         }
 
@@ -761,7 +789,9 @@ object CricketScorerEngine {
 
             val idx = matchId.removePrefix("match_").toIntOrNull()
             val fixture = idx?.let { matches.getOrNull(it) }
-            val matchLabel = fixture?.label?.ifBlank { "Match ${idx + 1}" } ?: matchId
+            val matchLabel = matchLabelsById[matchId]
+                ?: fixture?.label?.ifBlank { "Match ${idx + 1}" }
+                ?: matchId
 
             val perMatch = mutableMapOf<String, MutableMatchPerf>()
             fun perfFor(rawName: String, team: String, opp: String): MutableMatchPerf {
