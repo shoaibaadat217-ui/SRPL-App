@@ -194,7 +194,8 @@ data class PlayerMatchStatLine(
     val catches: Int = 0,
     val runOuts: Int = 0,
     val stumpings: Int = 0,
-    val isMotm: Boolean = false
+    val isMotm: Boolean = false,
+    val mvpPoints: Double = 0.0
 )
 
 data class PlayerLeaderboardEntry(
@@ -233,8 +234,11 @@ data class PlayerLeaderboardEntry(
     val stumpings: Int = 0,
     val directHits: Int = 0,
     val motmCount: Int = 0,
-    // Impact & Match Log
-    val mvpPoints: Int = 0,
+    // Impact & Match Log (CricHeroes MVP Formula)
+    val battingMvp: Double = 0.0,
+    val bowlingMvp: Double = 0.0,
+    val fieldingMvp: Double = 0.0,
+    val mvpPoints: Double = 0.0,
     val matchHistory: List<PlayerMatchStatLine> = emptyList()
 ) {
     val battingAverage: Double
@@ -299,7 +303,7 @@ data class MatchHeroCard(
     val playerName: String,
     val teamName: String,
     val statsLine: String,
-    val mvpPoints: Int,
+    val mvpPoints: Double,
     val isManualOverride: Boolean = false
 )
 

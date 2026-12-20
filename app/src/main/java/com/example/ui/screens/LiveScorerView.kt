@@ -1131,7 +1131,7 @@ fun LiveScorerView(
                         )
                     } else if (activeSummary.isBowlingPowerplay) {
                         Text(
-                            text = "🔥 Bowling Powerplay ON: Upar net par laga to 'Net Out (Top Net)' chuno — bowler ko Catch/Wicket ke barabar +20 pts milenge!",
+                            text = "🔥 Bowling Powerplay ON: Upar net par laga to 'Net Out (Top Net)' chuno — bowler ko full Wicket ke barabar CricHeroes MVP pts (1.08–1.80) milenge!",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = ext.badRed

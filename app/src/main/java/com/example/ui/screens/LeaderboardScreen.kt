@@ -283,7 +283,7 @@ fun LeaderboardScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Text(
-                                        text = "${mvp.mvpPoints}",
+                                        text = CricketScorerEngine.formatMvp(mvp.mvpPoints),
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = ext.gold
@@ -753,7 +753,7 @@ private fun PlayerLeaderboardRowCard(
                     StatCell("${player.runs}", Modifier.weight(0.6f), highlight = ext.gold)
                     StatCell("${player.wickets}", Modifier.weight(0.5f), highlight = ext.okMint)
                     StatCell("${player.totalFieldingDismissals}", Modifier.weight(0.5f))
-                    StatCell("${player.mvpPoints}", Modifier.weight(0.7f), highlight = ext.gold, bold = true)
+                    StatCell(CricketScorerEngine.formatMvp(player.mvpPoints), Modifier.weight(0.7f), highlight = ext.gold, bold = true)
                 }
             }
         }
@@ -841,12 +841,16 @@ private fun PlayerCareerDialog(
                     }
                 }
 
-                // Fielding & Awards Block
-                CareerSectionCard(title = "FIELDING & MVP") {
+                // Fielding & Awards Block (CricHeroes MVP Formula)
+                CareerSectionCard(title = "FIELDING & CRICHEROES MVP") {
                     CareerStatRow("Catches / Run Outs / St", "${player.catches} / ${player.runOuts} / ${player.stumpings}")
                     CareerStatRow("Direct Hits", "${player.directHits}")
                     CareerStatRow("Man of the Match", "${player.motmCount} ⭐")
-                    CareerStatRow("Total MVP Points", "${player.mvpPoints} pts", highlight = ext.gold)
+                    HorizontalDivider(color = ext.borderPurple.copy(alpha = 0.35f))
+                    CareerStatRow("Batting MVP (10r=1 + SR)", CricketScorerEngine.formatMvp(player.battingMvp))
+                    CareerStatRow("Bowling MVP (Wkt/Haul/Eco/Mdn)", CricketScorerEngine.formatMvp(player.bowlingMvp))
+                    CareerStatRow("Fielding MVP (+20% / RO)", CricketScorerEngine.formatMvp(player.fieldingMvp))
+                    CareerStatRow("Total MVP Points", "${CricketScorerEngine.formatMvp(player.mvpPoints)} pts", highlight = ext.gold)
                 }
 
                 // Match-by-Match Log

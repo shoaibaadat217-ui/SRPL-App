@@ -229,7 +229,7 @@ private fun MatchHeroPhotoCard(
         append("🏏 SRPL Season 4 – ${card.role.label}!\n")
         append("⭐ ${card.playerName} (${shortTeamName(card.teamName)})\n")
         append("📊 ${card.statsLine}\n")
-        append("🔥 MVP Points: ${card.mvpPoints}")
+        append("🔥 MVP Points: ${CricketScorerEngine.formatMvp(card.mvpPoints)}")
     }
 
     Card(
@@ -388,7 +388,7 @@ private fun MatchHeroPhotoCard(
                             color = ext.lavender
                         )
                         Text(
-                            text = "${card.mvpPoints}",
+                            text = CricketScorerEngine.formatMvp(card.mvpPoints),
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Black,
                             color = Color(0xFF26C6DA)

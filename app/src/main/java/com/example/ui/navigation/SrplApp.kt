@@ -5,13 +5,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,9 +49,7 @@ import com.example.data.repository.SrplRepository
 import com.example.ui.auth.findActivity
 import com.example.ui.components.ManageScorersDialog
 import com.example.ui.screens.FixturesScreen
-import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LeaderboardScreen
-import com.example.ui.screens.LeagueInfoScreen
 import com.example.ui.screens.MatchCenterScreen
 import com.example.ui.screens.TeamsScreen
 import com.example.ui.theme.LocalSrplColors
@@ -65,11 +59,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 sealed interface SrplRoute {
-    @Serializable data object Home : SrplRoute
     @Serializable data object Teams : SrplRoute
     @Serializable data object Fixtures : SrplRoute
     @Serializable data object Leaderboard : SrplRoute
-    @Serializable data object Info : SrplRoute
     @Serializable data class MatchCenter(val matchIndex: Int) : SrplRoute
 }
 
@@ -82,11 +74,9 @@ private data class NavDestinationItem(
 )
 
 private val topLevelDestinations = listOf(
-    NavDestinationItem(SrplRoute.Home, "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     NavDestinationItem(SrplRoute.Teams, "Teams", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_teams"),
     NavDestinationItem(SrplRoute.Fixtures, "Fixtures", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_fixtures"),
-    NavDestinationItem(SrplRoute.Leaderboard, "Leaders", Icons.Filled.Leaderboard, Icons.Outlined.Leaderboard, "nav_leaderboard"),
-    NavDestinationItem(SrplRoute.Info, "Info", Icons.Filled.Info, Icons.Outlined.Info, "nav_info")
+    NavDestinationItem(SrplRoute.Leaderboard, "Leaders", Icons.Filled.Leaderboard, Icons.Outlined.Leaderboard, "nav_leaderboard")
 )
 
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
@@ -210,18 +200,9 @@ fun SrplApp(
 
             NavHost(
                 navController = navController,
-                startDestination = SrplRoute.Home,
+                startDestination = SrplRoute.Fixtures,
                 modifier = Modifier.weight(1f)
             ) {
-                composable<SrplRoute.Home> {
-                    HomeScreen(
-                        uiState = tournamentState,
-                        onNavigateToFixtures = { navigateTopLevel(SrplRoute.Fixtures) },
-                        onSignOut = onSignOut,
-                        contentPadding = innerPadding
-                    )
-                }
-
                 composable<SrplRoute.Teams> {
                     TeamsScreen(
                         uiState = tournamentState,
@@ -255,10 +236,6 @@ fun SrplApp(
                         uiState = tournamentState,
                         contentPadding = innerPadding
                     )
-                }
-
-                composable<SrplRoute.Info> {
-                    LeagueInfoScreen(contentPadding = innerPadding)
                 }
 
                 composable<SrplRoute.MatchCenter> { entry ->
