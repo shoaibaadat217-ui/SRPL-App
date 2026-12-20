@@ -1384,7 +1384,7 @@ fun LiveScorerView(
 @Composable
 private fun srplYellowChipColors() = FilterChipDefaults.filterChipColors(
     selectedContainerColor = LocalSrplColors.current.gold,
-    selectedLabelColor = Color.White,
+    selectedLabelColor = Color(0xFF1A063B),
     containerColor = LocalSrplColors.current.cardInner,
     labelColor = LocalSrplColors.current.inkNavy
 )
@@ -1457,7 +1457,7 @@ private fun ScorePadButton(
         isExtra -> ext.borderPurple
         else -> ext.cardInner
     }
-    val fg = if (highlightGold) Color.White else ext.inkNavy
+    val fg = if (highlightGold) MaterialTheme.colorScheme.onPrimary else ext.inkNavy
 
     Button(
         onClick = onClick,

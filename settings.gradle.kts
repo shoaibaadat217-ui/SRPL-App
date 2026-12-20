@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GullyKeHeroes"
+rootProject.name = "SRPL Season 4"
 include(":app")

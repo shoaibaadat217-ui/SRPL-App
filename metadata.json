@@ -1,6 +1,6 @@
 {
-  "name": "GullyKeHeroes",
-  "description": "GullyKeHeroes — Smooth, ad-free cricket tournament and ball-by-ball live scoring app for Box Turf, Tennis Ball, Tape Ball, Gully, and Leather Ball cricket.",
+  "name": "SRPL Season 4",
+  "description": "Star Boys Premier League Season 4 tournament hub with teams, stories, fixtures, CricHeroes-style live scoring & scorecards, points table, and registration.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
