@@ -163,7 +163,8 @@ data class InningsComputedSummary(
     val currentOverNumber: Int = 1,
     val isBattingPowerplay: Boolean = false,
     val isBowlingPowerplay: Boolean = false,
-    val bowlingPowerplayOver: Int? = null
+    val bowlingPowerplayOver: Int? = null,
+    val currentPressureIndex: Double = 1.0
 ) {
     val oversDisplay: String
         get() = "${legalBalls / 6}.${legalBalls % 6}"
@@ -195,7 +196,9 @@ data class PlayerMatchStatLine(
     val runOuts: Int = 0,
     val stumpings: Int = 0,
     val isMotm: Boolean = false,
-    val mvpPoints: Double = 0.0
+    val mvpPoints: Double = 0.0,
+    val pressureIndex: Double = 0.0,
+    val peakPressure: Double = 0.0
 )
 
 data class PlayerLeaderboardEntry(
@@ -234,11 +237,13 @@ data class PlayerLeaderboardEntry(
     val stumpings: Int = 0,
     val directHits: Int = 0,
     val motmCount: Int = 0,
-    // Impact & Match Log (CricHeroes MVP Formula)
+    // Impact & Match Log (CricHeroes MVP 2.0: Pressure Index & Impact Score)
     val battingMvp: Double = 0.0,
     val bowlingMvp: Double = 0.0,
     val fieldingMvp: Double = 0.0,
     val mvpPoints: Double = 0.0,
+    val pressureIndex: Double = 0.0,
+    val peakPressure: Double = 0.0,
     val matchHistory: List<PlayerMatchStatLine> = emptyList()
 ) {
     val battingAverage: Double
@@ -304,6 +309,8 @@ data class MatchHeroCard(
     val teamName: String,
     val statsLine: String,
     val mvpPoints: Double,
+    val pressureIndex: Double = 0.0,
+    val peakPressure: Double = 0.0,
     val isManualOverride: Boolean = false
 )
 

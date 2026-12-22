@@ -278,6 +278,57 @@ fun LiveScorerView(
                     )
                 }
 
+                if (record.phase != MatchPhase.COMPLETED && record.phase != MatchPhase.INNINGS_BREAK) {
+                    val livePi = activeSummary.currentPressureIndex
+                    val piLabel = CricketScorerEngine.pressureLabel(livePi)
+                    val piColor = when (piLabel) {
+                        "CRITICAL" -> ext.badRed
+                        "HIGH" -> ext.gold
+                        "MEDIUM" -> Color(0xFF26C6DA)
+                        else -> ext.okMint
+                    }
+                    Surface(
+                        color = piColor.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, piColor.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("live_pressure_index_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "PRESSURE INDEX",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = ext.lavender
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(ext.cardInner)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((livePi / 10.0).toFloat().coerceIn(0.08f, 1f))
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(piColor)
+                                )
+                            }
+                            Text(
+                                text = "${CricketScorerEngine.formatPressure(livePi)} · $piLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = piColor
+                            )
+                        }
+                    }
+                }
+
                 if (showPowerplayUi && record.phase != MatchPhase.COMPLETED && record.phase != MatchPhase.INNINGS_BREAK) {
                     val ppText = when {
                         activeSummary.isBattingPowerplay -> "⚡ BATTING POWERPLAY · OVER ${activeSummary.currentOverNumber}"
@@ -1131,7 +1182,7 @@ fun LiveScorerView(
                         )
                     } else if (activeSummary.isBowlingPowerplay) {
                         Text(
-                            text = "🔥 Bowling Powerplay ON: Upar net par laga to 'Net Out (Top Net)' chuno — bowler ko full Wicket ke barabar CricHeroes MVP pts (1.08–1.80) milenge!",
+                            text = "🔥 Bowling Powerplay ON: Upar net par laga to 'Net Out (Top Net)' chuno — bowler ko full Wicket ke barabar Pressure-Weighted Impact Score (MVP 2.0) milega!",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = ext.badRed

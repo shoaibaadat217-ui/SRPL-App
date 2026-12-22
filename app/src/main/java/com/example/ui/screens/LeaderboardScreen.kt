@@ -255,7 +255,7 @@ fun LeaderboardScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = "MAN OF THE SERIES LEADER (MVP)",
+                                        text = "MVP 2.0 IMPACT LEADER",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = ext.gold
@@ -267,7 +267,7 @@ fun LeaderboardScreen(
                                         color = Color.White
                                     )
                                     Text(
-                                        text = "${mvp.teamName} · ${mvp.runs} Runs · ${mvp.wickets} Wkts · ${mvp.totalFieldingDismissals} Fld",
+                                        text = "${mvp.teamName} · ${mvp.runs}R · ${mvp.wickets}W · PI ${CricketScorerEngine.formatPressure(mvp.pressureIndex)} (${CricketScorerEngine.pressureLabel(mvp.pressureIndex)})",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.lavender
                                     )
@@ -289,7 +289,7 @@ fun LeaderboardScreen(
                                         color = ext.gold
                                     )
                                     Text(
-                                        text = "PTS",
+                                        text = "IMPACT",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White
                                     )
@@ -455,11 +455,10 @@ fun LeaderboardScreen(
                                 HeaderText("Tot", Modifier.weight(0.65f))
                             }
                             else -> {
-                                HeaderText("M", Modifier.weight(0.45f))
-                                HeaderText("R", Modifier.weight(0.6f))
-                                HeaderText("W", Modifier.weight(0.5f))
-                                HeaderText("Fld", Modifier.weight(0.5f))
-                                HeaderText("MVP", Modifier.weight(0.7f))
+                                HeaderText("R", Modifier.weight(0.5f))
+                                HeaderText("W", Modifier.weight(0.45f))
+                                HeaderText("PI", Modifier.weight(0.55f))
+                                HeaderText("IMP", Modifier.weight(0.75f))
                             }
                         }
                     }
@@ -749,11 +748,20 @@ private fun PlayerLeaderboardRowCard(
                     StatCell("${player.totalFieldingDismissals}", Modifier.weight(0.65f), highlight = ext.okMint, bold = true)
                 }
                 else -> {
-                    StatCell("${player.matchesPlayed}", Modifier.weight(0.45f))
-                    StatCell("${player.runs}", Modifier.weight(0.6f), highlight = ext.gold)
-                    StatCell("${player.wickets}", Modifier.weight(0.5f), highlight = ext.okMint)
-                    StatCell("${player.totalFieldingDismissals}", Modifier.weight(0.5f))
-                    StatCell(CricketScorerEngine.formatMvp(player.mvpPoints), Modifier.weight(0.7f), highlight = ext.gold, bold = true)
+                    val piColor = when (CricketScorerEngine.pressureLabel(player.pressureIndex)) {
+                        "CRITICAL" -> ext.badRed
+                        "HIGH" -> ext.gold
+                        "MEDIUM" -> Color(0xFF26C6DA)
+                        else -> ext.okMint
+                    }
+                    StatCell("${player.runs}", Modifier.weight(0.5f), highlight = ext.gold)
+                    StatCell("${player.wickets}", Modifier.weight(0.45f), highlight = ext.okMint)
+                    StatCell(
+                        text = if (player.pressureIndex > 0.0) CricketScorerEngine.formatPressure(player.pressureIndex) else "—",
+                        modifier = Modifier.weight(0.55f),
+                        highlight = if (player.pressureIndex > 0.0) piColor else ext.lavender
+                    )
+                    StatCell(CricketScorerEngine.formatMvp(player.mvpPoints), Modifier.weight(0.75f), highlight = ext.gold, bold = true)
                 }
             }
         }
@@ -841,16 +849,49 @@ private fun PlayerCareerDialog(
                     }
                 }
 
-                // Fielding & Awards Block (CricHeroes MVP Formula)
-                CareerSectionCard(title = "FIELDING & CRICHEROES MVP") {
+                // Fielding & Awards Block (CricHeroes MVP 2.0: Pressure Index & Impact Score)
+                CareerSectionCard(title = "FIELDING & MVP 2.0 (IMPACT & PRESSURE)") {
+                    val piTier = CricketScorerEngine.pressureLabel(player.pressureIndex)
+                    val piColor = when (piTier) {
+                        "CRITICAL" -> ext.badRed
+                        "HIGH" -> ext.gold
+                        "MEDIUM" -> Color(0xFF26C6DA)
+                        else -> ext.okMint
+                    }
                     CareerStatRow("Catches / Run Outs / St", "${player.catches} / ${player.runOuts} / ${player.stumpings}")
                     CareerStatRow("Direct Hits", "${player.directHits}")
                     CareerStatRow("Man of the Match", "${player.motmCount} ⭐")
                     HorizontalDivider(color = ext.borderPurple.copy(alpha = 0.35f))
-                    CareerStatRow("Batting MVP (10r=1 + SR)", CricketScorerEngine.formatMvp(player.battingMvp))
-                    CareerStatRow("Bowling MVP (Wkt/Haul/Eco/Mdn)", CricketScorerEngine.formatMvp(player.bowlingMvp))
-                    CareerStatRow("Fielding MVP (+20% / RO)", CricketScorerEngine.formatMvp(player.fieldingMvp))
-                    CareerStatRow("Total MVP Points", "${CricketScorerEngine.formatMvp(player.mvpPoints)} pts", highlight = ext.gold)
+                    CareerStatRow(
+                        "Avg Pressure Index",
+                        if (player.pressureIndex > 0.0) "${CricketScorerEngine.formatPressure(player.pressureIndex)} / 10 · $piTier" else "—",
+                        highlight = if (player.pressureIndex > 0.0) piColor else ext.lavender
+                    )
+                    if (player.pressureIndex > 0.0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(ext.borderPurple.copy(alpha = 0.45f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth((player.pressureIndex / 10.0).toFloat().coerceIn(0.06f, 1f))
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(piColor)
+                            )
+                        }
+                    }
+                    CareerStatRow(
+                        "Peak Clutch Pressure",
+                        if (player.peakPressure > 0.0) "${CricketScorerEngine.formatPressure(player.peakPressure)} / 10" else "—"
+                    )
+                    CareerStatRow("Batting Impact (runs+4/6+SR × PI)", CricketScorerEngine.formatMvp(player.battingMvp))
+                    CareerStatRow("Bowling Impact (wkt/dot/eco × PI)", CricketScorerEngine.formatMvp(player.bowlingMvp))
+                    CareerStatRow("Fielding Impact (+20% / RO × PI)", CricketScorerEngine.formatMvp(player.fieldingMvp))
+                    CareerStatRow("Total Impact Score", "${CricketScorerEngine.formatMvp(player.mvpPoints)} pts", highlight = ext.gold)
                 }
 
                 // Match-by-Match Log
@@ -914,6 +955,12 @@ private fun PlayerCareerDialog(
                                         color = ext.lavender
                                     )
                                 }
+                                Text(
+                                    text = "Impact: ${CricketScorerEngine.formatMvp(m.mvpPoints)}  ·  PI: ${CricketScorerEngine.formatPressure(m.pressureIndex)} (${CricketScorerEngine.pressureLabel(m.pressureIndex)})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF26C6DA)
+                                )
                             }
                         }
                     }

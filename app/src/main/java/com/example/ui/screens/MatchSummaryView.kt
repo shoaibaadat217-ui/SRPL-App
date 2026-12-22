@@ -229,7 +229,10 @@ private fun MatchHeroPhotoCard(
         append("🏏 SRPL Season 4 – ${card.role.label}!\n")
         append("⭐ ${card.playerName} (${shortTeamName(card.teamName)})\n")
         append("📊 ${card.statsLine}\n")
-        append("🔥 MVP Points: ${CricketScorerEngine.formatMvp(card.mvpPoints)}")
+        append("🔥 MVP 2.0 Impact: ${CricketScorerEngine.formatMvp(card.mvpPoints)}")
+        if (card.pressureIndex > 0.0) {
+            append(" (PI ${CricketScorerEngine.formatPressure(card.pressureIndex)} · ${CricketScorerEngine.pressureLabel(card.pressureIndex)})")
+        }
     }
 
     Card(
@@ -382,9 +385,9 @@ private fun MatchHeroPhotoCard(
 
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "MVP",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            text = "IMPACT",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
                             color = ext.lavender
                         )
                         Text(
@@ -393,6 +396,28 @@ private fun MatchHeroPhotoCard(
                             fontWeight = FontWeight.Black,
                             color = Color(0xFF26C6DA)
                         )
+                        if (card.pressureIndex > 0.0) {
+                            val piTier = CricketScorerEngine.pressureLabel(card.pressureIndex)
+                            val piColor = when (piTier) {
+                                "CRITICAL" -> ext.badRed
+                                "HIGH" -> ext.gold
+                                "MEDIUM" -> Color(0xFF26C6DA)
+                                else -> ext.okMint
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = piColor.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, piColor.copy(alpha = 0.55f))
+                            ) {
+                                Text(
+                                    text = "PI ${CricketScorerEngine.formatPressure(card.pressureIndex)} · $piTier",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = piColor,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                 }
 

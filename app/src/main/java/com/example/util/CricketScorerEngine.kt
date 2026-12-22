@@ -308,6 +308,24 @@ object CricketScorerEngine {
         val isActiveBattingPp = batPpOvers > 0 && currentOverNumber in 1..batPpOvers
         val isActiveBowlingPp = bowlPpEnabled && bowlPpOver != null && currentOverNumber == bowlPpOver
 
+        var consecutiveDots = 0
+        setup.balls.reversed().takeWhile {
+            it.extraType == ExtraType.NONE && it.runsOffBat == 0 && !it.isWicket
+        }.forEach { _ -> consecutiveDots += 1 }
+        val livePi = if (isComplete) {
+            1.0
+        } else {
+            computePressureIndex(
+                currentRuns = totalRuns,
+                wicketsLost = wickets,
+                legalBalls = legalBalls,
+                maxOvers = maxOvers,
+                targetRuns = targetRuns,
+                consecutiveDots = consecutiveDots,
+                isHattrickBall = isHattrickBall
+            )
+        }
+
         return InningsComputedSummary(
             battingTeam = setup.battingTeam,
             bowlingTeam = setup.bowlingTeam,
@@ -350,7 +368,8 @@ object CricketScorerEngine {
             currentOverNumber = currentOverNumber,
             isBattingPowerplay = isActiveBattingPp,
             isBowlingPowerplay = isActiveBowlingPp,
-            bowlingPowerplayOver = bowlPpOver
+            bowlingPowerplayOver = bowlPpOver,
+            currentPressureIndex = livePi
         )
     }
 
@@ -455,6 +474,83 @@ object CricketScorerEngine {
 
     fun formatMvp(v: Double): String = String.format(Locale.US, "%.2f", v)
 
+    fun formatPressure(pi: Double): String = String.format(Locale.US, "%.1f", pi.coerceIn(0.0, 10.0))
+
+    fun pressureLabel(pi: Double): String = when {
+        pi >= 7.5 -> "CRITICAL"
+        pi >= 5.5 -> "HIGH"
+        pi >= 3.5 -> "MEDIUM"
+        else -> "LOW"
+    }
+
+    /**
+     * CricHeroes MVP 2.0 Pressure Index (1.0 - 10.0) computed from live match context
+     * before a delivery: wickets collapse, match phase/death overs, chase RRR vs par,
+     * dot-ball buildup, and hat-trick tension.
+     */
+    fun computePressureIndex(
+        currentRuns: Int,
+        wicketsLost: Int,
+        legalBalls: Int,
+        maxOvers: Int,
+        targetRuns: Int?,
+        consecutiveDots: Int = 0,
+        isHattrickBall: Boolean = false
+    ): Double {
+        val totalBalls = (maxOvers * 6).coerceAtLeast(6)
+        val ballsRemaining = (totalBalls - legalBalls).coerceAtLeast(0)
+        val phaseProgress = (legalBalls.toDouble() / totalBalls.toDouble()).coerceIn(0.0, 1.0)
+
+        // Wicket collapse pressure (e.g., 52/5 or 3+ down in a 4-over game spikes heavily)
+        val wicketPts = (wicketsLost.toDouble() / 7.0).coerceIn(0.0, 1.0) * 3.8
+
+        // Phase / Death over tension (final 25% of overs carries peak tension)
+        val phasePts = when {
+            phaseProgress >= 0.75 -> 2.4 + (phaseProgress - 0.75) * 2.4
+            phaseProgress >= 0.50 -> 1.5 + (phaseProgress - 0.50) * 3.6
+            else -> 0.5 + phaseProgress * 2.0
+        }
+
+        // Run-rate / Chase tension
+        val ratePts = if (targetRuns != null) {
+            val runsNeeded = (targetRuns - currentRuns).coerceAtLeast(0)
+            if (runsNeeded == 0) {
+                0.0
+            } else if (ballsRemaining == 0) {
+                3.2
+            } else {
+                val rrr = (runsNeeded * 6.0) / ballsRemaining
+                val parRrr = ((targetRuns * 6.0) / totalBalls).coerceAtLeast(4.0)
+                val ratio = rrr / parRrr
+                when {
+                    ratio < 0.45 -> 0.25
+                    ratio < 0.85 -> 0.9 + (ratio - 0.45) * 2.2
+                    ratio <= 1.50 -> 1.8 + (ratio - 0.85) * 2.3
+                    ratio <= 2.50 -> 3.3
+                    else -> 2.0 // runaway/near-impossible chase capped cleanly
+                }
+            }
+        } else {
+            val parRate = when {
+                maxOvers <= 6 -> 9.0
+                maxOvers <= 12 -> 8.0
+                else -> 7.5
+            }
+            val crr = if (legalBalls == 0) parRate else (currentRuns * 6.0) / legalBalls
+            val deficit = ((parRate - crr) / parRate).coerceIn(-0.4, 0.8)
+            0.8 + (deficit + 0.2) * 1.6
+        }
+
+        val buildUpPts = (consecutiveDots.coerceAtMost(4) * 0.28) + if (isHattrickBall) 1.1 else 0.0
+        return (1.2 + wicketPts + phasePts + ratePts + buildUpPts).coerceIn(1.0, 10.0)
+    }
+
+    /**
+     * Maps Pressure Index (1.0..10.0) to Impact Score multiplier (0.86x..1.85x).
+     */
+    private fun pressureMultiplier(pi: Double): Double =
+        0.75 + (pi.coerceIn(1.0, 10.0) / 10.0) * 1.10
+
     /**
      * CricHeroes MVP baseline: 10 runs = 1.00 MVP point.
      * Top Order (#1–4) = 1.80 (18 runs), Middle Order (#5–8) = 1.44 (80%), Lower Order (#9–11) = 1.08 (60%).
@@ -556,13 +652,23 @@ object CricketScorerEngine {
             var directHits: Int = 0,
             var battingMvp: Double = 0.0,
             var bowlingMvp: Double = 0.0,
-            var fieldingMvp: Double = 0.0
+            var fieldingMvp: Double = 0.0,
+            var pressureSum: Double = 0.0,
+            var pressureEvents: Int = 0,
+            var peakPressure: Double = 0.0
         ) {
             val strikeRate: Double get() = if (balls == 0) 0.0 else (runs * 100.0) / balls
             val economy: Double get() = if (bowlLegalBalls == 0) 0.0 else (runsConceded * 6.0) / bowlLegalBalls
             val oversDisplay: String get() = "${bowlLegalBalls / 6}.${bowlLegalBalls % 6}"
             val fieldingTotal: Int get() = catches + runOuts + stumpings
             val mvp: Double get() = battingMvp + bowlingMvp + fieldingMvp
+            val avgPressure: Double get() = if (pressureEvents == 0) 0.0 else pressureSum / pressureEvents
+
+            fun recordPressure(pi: Double) {
+                pressureSum += pi
+                pressureEvents += 1
+                if (pi > peakPressure) peakPressure = pi
+            }
 
             fun batStatsLine(): String {
                 val star = if (!wasOut) "*" else ""
@@ -596,7 +702,7 @@ object CricketScorerEngine {
             }
         }
 
-        fun consume(setup: InningsSetup, summary: InningsComputedSummary) {
+        fun consume(setup: InningsSetup, summary: InningsComputedSummary, targetRuns: Int?) {
             val batPosByKey = mutableMapOf<String, Int>()
             summary.batOrder.forEachIndexed { idx, b ->
                 batPosByKey[normalizePlayerName(b.name)] = idx + 1
@@ -614,7 +720,7 @@ object CricketScorerEngine {
                 a.fours += b.fours
                 a.sixes += b.sixes
                 a.wasOut = b.isOut
-                a.battingMvp += (b.runs / 10.0) + battingSrBonus(b.runs, b.balls, teamBatRuns, teamBatBalls)
+                a.battingMvp += battingSrBonus(b.runs, b.balls, teamBatRuns, teamBatBalls)
             }
             summary.bowlOrder.forEach { bw ->
                 val a = ensure(bw.name, summary.bowlingTeam)
@@ -623,27 +729,68 @@ object CricketScorerEngine {
                 a.maidens += bw.maidens
                 a.runsConceded += bw.runsConceded
                 a.wickets += bw.wickets
-                // Multi-wicket haul bonus (+10% of 1.80 per extra wicket) + economy SR bonus + maiden bonus
                 val haulBonus = if (bw.wickets > 1) (bw.wickets - 1) * 0.18 else 0.0
                 val srBonus = bowlingSrBonus(bw.runsConceded, bw.legalBalls, teamBowlRuns, teamBowlLegalBalls)
                 val maidenBonus = bw.maidens * maidenOverMvp(record.maxOvers)
                 a.bowlingMvp += haulBonus + srBonus + maidenBonus
             }
+
+            // Ball-by-ball CricHeroes MVP 2.0 Pressure Index & Impact Score replay
+            var runSoFar = 0
+            var wktSoFar = 0
+            var legalSoFar = 0
+            var dotsStreak = 0
+            val bowlerStreak = mutableMapOf<String, Int>()
             setup.balls.forEach { ball ->
+                val isHattrickBall = (bowlerStreak[ball.bowler] ?: 0) >= 2
+                val pi = computePressureIndex(
+                    currentRuns = runSoFar,
+                    wicketsLost = wktSoFar,
+                    legalBalls = legalSoFar,
+                    maxOvers = record.maxOvers,
+                    targetRuns = targetRuns,
+                    consecutiveDots = dotsStreak,
+                    isHattrickBall = isHattrickBall
+                )
+                val mult = pressureMultiplier(pi)
+
+                val strikerAcc = ensure(ball.striker, summary.battingTeam)
+                val bowlerAcc = ensure(ball.bowler, summary.bowlingTeam)
+                strikerAcc.recordPressure(pi)
+                bowlerAcc.recordPressure(pi)
+
+                // Pressure-weighted batting impact
+                if (ball.runsOffBat > 0) {
+                    val boundaryBonus = when (ball.runsOffBat) {
+                        6 -> 0.16
+                        4 -> 0.08
+                        else -> 0.0
+                    }
+                    strikerAcc.battingMvp += ((ball.runsOffBat / 10.0) + boundaryBonus) * mult
+                }
+
+                // Pressure-weighted dot ball impact for bowlers
+                if (ball.extraType == ExtraType.NONE && ball.runsOffBat == 0 && !ball.isWicket) {
+                    bowlerAcc.bowlingMvp += 0.09 * mult
+                    dotsStreak += 1
+                } else {
+                    dotsStreak = 0
+                }
+
                 if (ball.isWicket) {
                     val outKey = normalizePlayerName(ball.outBatter ?: ball.striker)
                     val pos = batPosByKey[outKey] ?: 1
-                    val wktVal = baseWicketMvp(pos)
+                    val wktImpact = baseWicketMvp(pos) * mult
                     if (ball.dismissalType?.creditedToBowler == true) {
-                        ensure(ball.bowler, summary.bowlingTeam).bowlingMvp += wktVal
+                        bowlerAcc.bowlingMvp += wktImpact
                     }
                     when (ball.dismissalType) {
                         DismissalType.CAUGHT -> {
                             val catcher = ball.fielder.trim().ifBlank { ball.bowler }
                             val c = ensure(catcher, summary.bowlingTeam)
                             c.catches += 1
-                            // CricHeroes update: bowler gets 100%, fielder gets +20% bonus
-                            c.fieldingMvp += wktVal * 0.20
+                            c.recordPressure(pi)
+                            c.fieldingMvp += wktImpact * 0.20
                         }
                         DismissalType.RUN_OUT -> {
                             val hasF1 = ball.fielder.isNotBlank()
@@ -654,31 +801,48 @@ object CricketScorerEngine {
                                 val t2 = ensure(ball.fielder2, summary.bowlingTeam)
                                 t1.runOuts += 1
                                 t2.runOuts += 1
-                                t1.fieldingMvp += wktVal * 0.50
-                                t2.fieldingMvp += wktVal * 0.50
+                                t1.recordPressure(pi)
+                                t2.recordPressure(pi)
+                                t1.fieldingMvp += wktImpact * 0.50
+                                t2.fieldingMvp += wktImpact * 0.50
                             } else if (hasF1) {
                                 val t = ensure(ball.fielder, summary.bowlingTeam)
                                 t.runOuts += 1
                                 if (ball.isDirectHit) t.directHits += 1
-                                t.fieldingMvp += wktVal
+                                t.recordPressure(pi)
+                                t.fieldingMvp += wktImpact
                             }
                         }
                         DismissalType.STUMPED -> {
                             if (ball.fielder.isNotBlank()) {
                                 val wk = ensure(ball.fielder, summary.bowlingTeam)
                                 wk.stumpings += 1
-                                wk.fieldingMvp += wktVal * 0.20
+                                wk.recordPressure(pi)
+                                wk.fieldingMvp += wktImpact * 0.20
                             }
                         }
                         else -> Unit
                     }
                 }
+
+                // Advance live match state
+                val isLegal = ball.extraType != ExtraType.WIDE && ball.extraType != ExtraType.NO_BALL
+                runSoFar += ball.runsOffBat + ball.extraRuns
+                if (ball.isWicket) wktSoFar += 1
+                if (isLegal) {
+                    legalSoFar += 1
+                    if (ball.isWicket && ball.dismissalType?.creditedToBowler == true) {
+                        bowlerStreak[ball.bowler] = (bowlerStreak[ball.bowler] ?: 0) + 1
+                    } else {
+                        bowlerStreak[ball.bowler] = 0
+                    }
+                }
             }
         }
 
-        consume(inn1, s1)
+        consume(inn1, s1, null)
         if (record.innings2 != null && s2 != null) {
-            consume(record.innings2, s2)
+            consume(record.innings2, s2, s1.totalRuns + 1)
         }
 
         val all = accums.values.toList()
@@ -696,24 +860,23 @@ object CricketScorerEngine {
 
         val bestBatAccum = all.filter { it.didBat && (it.runs > 0 || it.balls > 0) }
             .sortedWith(
-                compareByDescending<MatchHeroAccum> { it.runs }
+                compareByDescending<MatchHeroAccum> { it.battingMvp }
+                    .thenByDescending { it.runs }
                     .thenByDescending { it.strikeRate }
-                    .thenByDescending { it.sixes }
             ).firstOrNull()
 
         val bestBowlAccum = all.filter { it.didBowl && (it.wickets > 0 || it.bowlLegalBalls > 0) }
             .sortedWith(
-                compareByDescending<MatchHeroAccum> { it.wickets }
+                compareByDescending<MatchHeroAccum> { it.bowlingMvp }
+                    .thenByDescending { it.wickets }
                     .thenBy { it.economy }
-                    .thenBy { it.runsConceded }
             ).firstOrNull()
 
         val bestFieldAccum = all.filter { it.fieldingTotal > 0 }
             .sortedWith(
-                compareByDescending<MatchHeroAccum> { it.fieldingTotal }
-                    .thenByDescending { it.catches }
+                compareByDescending<MatchHeroAccum> { it.fieldingMvp }
+                    .thenByDescending { it.fieldingTotal }
                     .thenByDescending { it.directHits }
-                    .thenByDescending { it.runOuts }
             ).firstOrNull()
 
         val fighterAccum = if (record.winnerTeam.isNotBlank()) {
@@ -733,6 +896,8 @@ object CricketScorerEngine {
                     teamName = it.teamFull,
                     statsLine = it.combinedStatsLine(),
                     mvpPoints = it.mvp,
+                    pressureIndex = it.avgPressure,
+                    peakPressure = it.peakPressure,
                     isManualOverride = manualMatch != null
                 )
             },
@@ -742,7 +907,9 @@ object CricketScorerEngine {
                     playerName = it.name,
                     teamName = it.teamFull,
                     statsLine = it.batStatsLine(),
-                    mvpPoints = it.mvp
+                    mvpPoints = it.battingMvp,
+                    pressureIndex = it.avgPressure,
+                    peakPressure = it.peakPressure
                 )
             },
             bestBowler = bestBowlAccum?.let {
@@ -751,7 +918,9 @@ object CricketScorerEngine {
                     playerName = it.name,
                     teamName = it.teamFull,
                     statsLine = it.bowlStatsLine(),
-                    mvpPoints = it.mvp
+                    mvpPoints = it.bowlingMvp,
+                    pressureIndex = it.avgPressure,
+                    peakPressure = it.peakPressure
                 )
             },
             bestFielder = bestFieldAccum?.let {
@@ -760,7 +929,9 @@ object CricketScorerEngine {
                     playerName = it.name,
                     teamName = it.teamFull,
                     statsLine = it.fieldStatsLine(),
-                    mvpPoints = it.mvp
+                    mvpPoints = it.fieldingMvp,
+                    pressureIndex = it.avgPressure,
+                    peakPressure = it.peakPressure
                 )
             },
             fighterOfTheMatch = fighterAccum?.let {
@@ -769,7 +940,9 @@ object CricketScorerEngine {
                     playerName = it.name,
                     teamName = it.teamFull,
                     statsLine = it.combinedStatsLine(),
-                    mvpPoints = it.mvp
+                    mvpPoints = it.mvp,
+                    pressureIndex = it.avgPressure,
+                    peakPressure = it.peakPressure
                 )
             }
         )
@@ -918,7 +1091,7 @@ object CricketScorerEngine {
                     perf.batSixes += b.sixes
                     perf.wasOut = b.isOut
                     perf.dismissalText = b.dismissalText
-                    perf.battingMvp += (b.runs / 10.0) + battingSrBonus(b.runs, b.balls, teamBatRuns, teamBatBalls)
+                    perf.battingMvp += battingSrBonus(b.runs, b.balls, teamBatRuns, teamBatBalls)
                 }
 
                 summary.bowlOrder.forEach { bw ->
@@ -934,25 +1107,65 @@ object CricketScorerEngine {
                     perf.bowlingMvp += haulBonus + srBonus + maidenBonus
                 }
 
-                // Ball-level dot balls, CricHeroes wicket credits, and fielding credits
+                // Ball-by-ball MVP 2.0 Pressure Index & Impact Score replay
+                var runSoFar = 0
+                var wktSoFar = 0
+                var legalSoFar = 0
+                var dotsStreak = 0
+                val bowlerStreak = mutableMapOf<String, Int>()
                 setup.balls.forEach { ball ->
+                    val isHattrickBall = (bowlerStreak[ball.bowler] ?: 0) >= 2
+                    val pi = computePressureIndex(
+                        currentRuns = runSoFar,
+                        wicketsLost = wktSoFar,
+                        legalBalls = legalSoFar,
+                        maxOvers = record.maxOvers,
+                        targetRuns = target,
+                        consecutiveDots = dotsStreak,
+                        isHattrickBall = isHattrickBall
+                    )
+                    val mult = pressureMultiplier(pi)
+
+                    val strikerPerf = perfFor(ball.striker, summary.battingTeam, summary.bowlingTeam)
                     val bowlerPerf = perfFor(ball.bowler, summary.bowlingTeam, summary.battingTeam)
+                    strikerPerf.recordPressure(pi)
+                    bowlerPerf.recordPressure(pi)
+
+                    if (ball.runsOffBat > 0) {
+                        val boundaryBonus = when (ball.runsOffBat) {
+                            6 -> 0.16
+                            4 -> 0.08
+                            else -> 0.0
+                        }
+                        strikerPerf.battingMvp += ((ball.runsOffBat / 10.0) + boundaryBonus) * mult
+                    }
+
                     if (ball.extraType == ExtraType.NONE && ball.runsOffBat == 0) {
                         bowlerPerf.dotBalls += 1
+                        if (!ball.isWicket) {
+                            bowlerPerf.bowlingMvp += 0.09 * mult
+                            dotsStreak += 1
+                        } else {
+                            dotsStreak = 0
+                        }
+                    } else {
+                        dotsStreak = 0
                     }
+
                     if (ball.isWicket) {
                         val outKey = normalizePlayerName(ball.outBatter ?: ball.striker)
                         val pos = batPosByKey[outKey] ?: 1
-                        val wktVal = baseWicketMvp(pos)
+                        val wktImpact = baseWicketMvp(pos) * mult
                         if (ball.dismissalType?.creditedToBowler == true) {
-                            bowlerPerf.bowlingMvp += wktVal
+                            bowlerPerf.bowlingMvp += wktImpact
                         }
                         when (ball.dismissalType) {
                             DismissalType.CAUGHT -> {
                                 val catcherName = ball.fielder.trim().ifBlank { ball.bowler }
                                 val catcherPerf = perfFor(catcherName, summary.bowlingTeam, summary.battingTeam)
                                 catcherPerf.catches += 1
-                                catcherPerf.fieldingMvp += wktVal * 0.20
+                                catcherPerf.recordPressure(pi)
+                                catcherPerf.fieldingMvp += wktImpact * 0.20
                             }
                             DismissalType.RUN_OUT -> {
                                 val hasF1 = ball.fielder.isNotBlank()
@@ -963,23 +1176,39 @@ object CricketScorerEngine {
                                     val p2 = perfFor(ball.fielder2, summary.bowlingTeam, summary.battingTeam)
                                     p1.runOuts += 1
                                     p2.runOuts += 1
-                                    p1.fieldingMvp += wktVal * 0.50
-                                    p2.fieldingMvp += wktVal * 0.50
+                                    p1.recordPressure(pi)
+                                    p2.recordPressure(pi)
+                                    p1.fieldingMvp += wktImpact * 0.50
+                                    p2.fieldingMvp += wktImpact * 0.50
                                 } else if (hasF1) {
                                     val throwPerf = perfFor(ball.fielder, summary.bowlingTeam, summary.battingTeam)
                                     throwPerf.runOuts += 1
                                     if (ball.isDirectHit) throwPerf.directHits += 1
-                                    throwPerf.fieldingMvp += wktVal
+                                    throwPerf.recordPressure(pi)
+                                    throwPerf.fieldingMvp += wktImpact
                                 }
                             }
                             DismissalType.STUMPED -> {
                                 if (ball.fielder.isNotBlank()) {
                                     val wkPerf = perfFor(ball.fielder, summary.bowlingTeam, summary.battingTeam)
                                     wkPerf.stumpings += 1
-                                    wkPerf.fieldingMvp += wktVal * 0.20
+                                    wkPerf.recordPressure(pi)
+                                    wkPerf.fieldingMvp += wktImpact * 0.20
                                 }
                             }
                             else -> Unit
+                        }
+                    }
+
+                    val isLegal = ball.extraType != ExtraType.WIDE && ball.extraType != ExtraType.NO_BALL
+                    runSoFar += ball.runsOffBat + ball.extraRuns
+                    if (ball.isWicket) wktSoFar += 1
+                    if (isLegal) {
+                        legalSoFar += 1
+                        if (ball.isWicket && ball.dismissalType?.creditedToBowler == true) {
+                            bowlerStreak[ball.bowler] = (bowlerStreak[ball.bowler] ?: 0) + 1
+                        } else {
+                            bowlerStreak[ball.bowler] = 0
                         }
                     }
                 }
@@ -1054,8 +1283,12 @@ object CricketScorerEngine {
                 p.battingMvp += mp.battingMvp
                 p.bowlingMvp += mp.bowlingMvp
                 p.fieldingMvp += mp.fieldingMvp
+                p.pressureSum += mp.pressureSum
+                p.pressureEvents += mp.pressureEvents
+                if (mp.peakPressure > p.peakPressure) p.peakPressure = mp.peakPressure
                 if (mp.isMotm) p.motmCount += 1
 
+                val matchAvgPi = if (mp.pressureEvents == 0) 0.0 else mp.pressureSum / mp.pressureEvents
                 p.matchHistory.add(
                     PlayerMatchStatLine(
                         matchId = mp.matchId,
@@ -1077,7 +1310,9 @@ object CricketScorerEngine {
                         runOuts = mp.runOuts,
                         stumpings = mp.stumpings,
                         isMotm = mp.isMotm,
-                        mvpPoints = mp.battingMvp + mp.bowlingMvp + mp.fieldingMvp
+                        mvpPoints = mp.battingMvp + mp.bowlingMvp + mp.fieldingMvp,
+                        pressureIndex = matchAvgPi,
+                        peakPressure = mp.peakPressure
                     )
                 )
             }
@@ -1184,10 +1419,14 @@ object CricketScorerEngine {
         var battingMvp = 0.0
         var bowlingMvp = 0.0
         var fieldingMvp = 0.0
+        var pressureSum = 0.0
+        var pressureEvents = 0
+        var peakPressure = 0.0
         val matchHistory = mutableListOf<PlayerMatchStatLine>()
 
         fun toEntry(): PlayerLeaderboardEntry {
             val totalMvp = battingMvp + bowlingMvp + fieldingMvp
+            val avgPi = if (pressureEvents == 0) 0.0 else pressureSum / pressureEvents
             return PlayerLeaderboardEntry(
                 key = key,
                 name = name,
@@ -1225,6 +1464,8 @@ object CricketScorerEngine {
                 bowlingMvp = bowlingMvp,
                 fieldingMvp = fieldingMvp,
                 mvpPoints = totalMvp,
+                pressureIndex = avgPi,
+                peakPressure = peakPressure,
                 matchHistory = matchHistory.toList()
             )
         }
@@ -1257,6 +1498,15 @@ object CricketScorerEngine {
         var battingMvp = 0.0
         var bowlingMvp = 0.0
         var fieldingMvp = 0.0
+        var pressureSum = 0.0
+        var pressureEvents = 0
+        var peakPressure = 0.0
+
+        fun recordPressure(pi: Double) {
+            pressureSum += pi
+            pressureEvents += 1
+            if (pi > peakPressure) peakPressure = pi
+        }
     }
 
     private class MutableBatter(val name: String) {
